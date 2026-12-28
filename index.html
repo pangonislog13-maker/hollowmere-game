@@ -767,7 +767,7 @@ function listRegions() {
   const far = id => { const r = regions.find(r => r.id === id); return r?.id === 'PAGE' ? '' : !r ? regions.length ? ', no server yet' : '' : Number.isFinite(r.ping) ? `, ${Math.round(r.ping)} ms` : ', no answer' }
   const list = [...places, ...regions.filter(r => !places.some(p => p[0] === r.id)).map(r => [r.id, r.name])]
   for (const s of document.querySelectorAll('.regions')) { s.replaceChildren(new Option(regions.length ? `Nearest: ${quick().name}` : 'Nearest', ''), ...list.map(([id, name]) => new Option(name + far(id), id))); s.value = list.some(r => r[0] === set.region) ? set.region : '' }
-  $('regionNote').textContent = page && !set.home ? 'Here players connect straight to each other, whatever the region.' : !regions.length ? 'No game server answers yet.' : set.region && !regions.some(r => r.id === set.region) ? `Until a server runs there, you play in ${quick().name}.` : ''
+  $('regionNote').textContent = page && !set.home ? 'Here phones find each other by themselves, whatever the region.' : !regions.length ? 'No game server answers yet.' : set.region && !regions.some(r => r.id === set.region) ? `Until a server runs there, you play in ${quick().name}.` : ''
 }
 $('toSettings').onclick = () => { show('settings'); $('setName').value = set.name; $('setSound').value = set.sound; $('setLook').value = set.look; $('setInvert').checked = set.invert; $('setHome').value = set.home; listRegions(); find().catch(() => {}) }
 $('setName').onchange = e => { set.name = e.target.value.trim().slice(0, 16); keep(); ask({t: 'name', name: set.name}) }

@@ -12,7 +12,7 @@ const spell = (text, n) => { let s = ''; for (let i = 0; i < n; i++) { let h = 2
 const codeOf = p => spell(p.by ?? p.peer, 8), mine = codeOf(self()), own = who => 'PAGE-' + spell('server ' + who, 5)
 const pack = b => btoa(String.fromCharCode(...b)), unpack = s => { try { return Uint8Array.from(atob(s), c => c.charCodeAt(0)) } catch { return new Uint8Array(0) } }
 const quiet = p => p.catch(() => {}), view = b => new DataView(b.buffer, b.byteOffset, b.byteLength)
-const text = (s, n) => String(s ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').slice(0, n)
+const text = (s, n) => (typeof s === 'string' ? s : '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').slice(0, n), whole = x => Number.isInteger(x) ? x : 0
 const people = () => room.peers().filter(p => p.kind === 'viewer' && p.peer !== me && p.presence.v === 1)
 
 // Leaving takes a second or so, for the last words; whoever comes back meanwhile must not be thrown out by it.
@@ -32,12 +32,12 @@ class Line {
 /// Carries words both ways through a room of two, in order and none lost. `gone` when the other has been away for three seconds.
 function channel(r, other, got, gone) {
   let out = [], n = 0, seen = 0, left = 0, beat = 0
-  const flush = () => { const q = []; let size = 0; for (const m of out) { size += JSON.stringify(m).length * 1.1; if (q.length && size > 3400) break; q.push(m) } beat++; quiet(r.presence({q, a: seen, b: beat})) }
+  const flush = () => { const q = []; let size = 0; for (const m of out) { size += JSON.stringify(m).length * 1.1; if (q.length && size > (room.most ?? 3400)) break; q.push(m) } beat++; quiet(r.presence({q, a: seen, b: beat})) }
   const look = () => {
     const p = r.peers().find(p => p.peer === other)
     if (!p) { left ||= Date.now(); return }
     left = 0; const {q, a} = p.presence, before = out.length + seen
-    if (Number.isInteger(a)) out = out.filter(m => m[0] > a)
+    if (Number.isInteger(a)) { if (a < n - out.length) { stop(); return gone() } out = out.filter(m => m[0] > a) }   // they gave us up and began anew, so nothing would ever fit again
     const news = []; if (Array.isArray(q)) for (const m of q.slice(0, 200)) if (Array.isArray(m) && m[0] === seen + 1 && typeof m[1] === 'string') { seen++; news.push(m[1]) }
     if (news.length || out.length + seen !== before) flush()
     for (const m of news) got(m)
@@ -57,7 +57,7 @@ async function open(line) {
   const seedNow = () => rules.rooms.get(code)?.fight?.seed ?? 0
   /// Every frame passes here once for each player; one of each is kept for everyone.
   const frame = b => {
-    if (seedNow() !== h.seed) { h.seed = seedNow(); h.tail = []; h.from = 0; for (const g of h.guests.values()) g.heard = 0 }
+    if (seedNow() !== h.seed) { h.seed = seedNow(); h.tail = []; h.from = 0; for (const g of h.guests.values()) g.heard = g.sent = 0 }
     const n = view(b).getUint32(1, true); if (n !== h.from + h.tail.length) { if (n < h.from + h.tail.length) return; h.tail = []; h.from = n }
     h.tail.push(b.slice(7)); if (h.tail.length > TAIL) { h.tail.shift(); h.from++ }
   }
@@ -69,7 +69,7 @@ async function open(line) {
     if (host !== h || h.guests.get(p.peer) !== g) return exit(pair.name, pair)
     const forget = () => { if (h.guests.get(p.peer) === g) h.guests.delete(p.peer) }
     const ws = {readyState: 1, bufferedAmount: 0, terminate() { ws.close() }, close() { if (ws.readyState > 1) return; ws.readyState = 3; setTimeout(() => { g.wire.stop(); forget() }, 1500) },
-      send(d) { if (typeof d === 'string') g.wire.send(d); else if (d[5] === 1 && !g.back) { g.early = view(d).getInt8(6); frame(d) } else g.wire.send(written(d)) }}
+      send(d) { if (typeof d === 'string') g.wire.send(d); else if (d[5] === 1 && !g.back) { g.early = view(d).getInt8(6); frame(d) } else { if (typeof d !== 'string') { g.sent = view(d).getUint32(1, true) + d[5] - 1; g.at = Date.now() + 60000 } g.wire.send(written(d)) } }}   // on its way, so look() must not send it again
     g.play = rules.play(ws)
     g.wire = channel(pair, p.peer, t => bytesOf(t, m => g.play.hear(m.t === 'join' ? {...m, make: undefined, room: code, pass: {c: g.who.c, n: text(m.name, 16)}} : m), b => g.play.hear(null, b)), g.end = () => { ws.readyState = 3; g.play.gone(); g.wire.stop(); forget() })
   }
@@ -86,25 +86,27 @@ async function open(line) {
       // Fell further behind than everyone is told: gets the missing part of the fight for themselves.
       const log = rules.rooms.get(code)?.fight?.log
       if (log && Number.isInteger(k) && k >= 0 && k < h.from - 1 && (g.sent <= k || Date.now() - g.at > 4000)) {
-        const part = log.slice(k, k + TAIL); if (!part.length) continue
+        const part = log.slice(k, k + TAIL); if (!part[0]) continue
         const m = new Uint8Array(7 + part.length * part[0].length); m[0] = 2; view(m).setUint32(1, k + 1, true); m[5] = part.length; m[6] = 3; part.forEach((x, y) => m.set(x, 7 + y * x.length)); g.sent = k + part.length; g.at = Date.now(); g.wire.send(written(m))
       }
     }
   }
   const off = r.onPeers(look); let told = 0
-  const beat = setInterval(() => {
+  const tell = () => {
     const last = h.from + h.tail.length; if (!h.tail.length || last === told || !h.guests.size) return; told = last
     const all = new Uint8Array(h.tail.length * h.tail[0].length); h.tail.forEach((f, i) => all.set(f, i * f.length))
     quiet(r.presence({g: h.seed, n: h.from, c: h.tail.length, d: pack(all), e: Object.fromEntries([...h.guests].map(([k, g]) => [k, g.early]))}))
-  }, 40)
+  }, beat = setInterval(tell, 40)
+  // Browsers hold back the timers of a tab out of sight to one a second, but not a Worker's.
+  let pulse; try { pulse = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 40)']))); pulse.onmessage = () => { if (document.hidden) { rules.turn(); tell() } } } catch {}
   quiet(r.presence({host: 1, g: null, n: null, c: null, d: null, e: null, in: null, i: null, k: null}))
-  h.stop = () => { if (host !== h) return; host = null; off(); clearInterval(beat); rules.close(); for (const g of h.guests.values()) g.wire?.send(JSON.stringify({t: 'no', why: 'The owner has closed that server.'})); setTimeout(() => { for (const g of h.guests.values()) g.wire?.stop(); if (!host) quiet(r.presence({host: null})); exit(r.name, r) }, 1500) }
+  h.stop = () => { if (host !== h) return; host = null; off(); clearInterval(beat); pulse?.terminate(); rules.close(); for (const g of h.guests.values()) g.wire?.send(JSON.stringify({t: 'no', why: 'The owner has closed that server.'})); setTimeout(() => { for (const g of h.guests.values()) g.wire?.stop(); if (!host) quiet(r.presence({host: null})); exit(r.name, r) }, 1500) }
   return h
 }
 
 // ---------- A room, for index.html ----------
 function play() {
-  let words = null, r, wire, off, g = 0, thumbs = [], first = 0, heard = 0, at = ''
+  let words = null, r, wire, off, g = 0, thumbs = [], first = 0, heard = 0, told = -1, gone = false, at = ''
   const line = new Line(data => {
     if (typeof data !== 'string') {
       if (words) return words(null, data)
@@ -114,25 +116,26 @@ function play() {
       const b = new Uint8Array(thumbs.length * 8); thumbs.forEach((t, i) => b.set(t, i * 8)); quiet(r.presence({g, n: first, i: pack(b), k: heard})); return
     }
     const m = JSON.parse(data)
-    if (m.t === 'join') return come(m).catch(() => { line.say(JSON.stringify({t: 'no', why: 'The page did not let you in. Try again.'})); line.close() })
+    if (m.t === 'join') return come(m).catch(e => { line.say(JSON.stringify({t: 'no', why: e.blocked ? 'No direct line to that server came about. One of the two networks lets none through. Another Wi-Fi or mobile data may work.' : 'The page did not let you in. Try again.'})); line.close() })
     if (m.t === 'leave' && words) { host?.stop(); return line.close() }
     if (words) words(m); else wire?.send(data)
   })
-  line.ended = () => { off?.(); if (words) host?.stop(); setTimeout(() => { wire?.stop(); if (r && !words) exit(r.name, r) }, 1000) }   // the last words still have to arrive
+  line.ended = () => { off?.(); if (words) host?.stop(); setTimeout(() => { gone = true; wire?.stop(); if (r && !words) exit(r.name, r) }, 1000) }   // the last words still have to arrive
   async function come(m) {
     const wish = m.make && {...m, room: undefined, pass: {c: mine, n: name()}}
     if (wish) { host?.stop(); await new Promise(r => setTimeout(r, 50)); const h = await open(line); words = (a, b) => h.player.hear(a, b); return words(wish) }
-    at = String(m.room); r = await enter('hm-' + at.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 12))
-    let owner; for (let n = 0; n < 40 && !(owner = r.peers().find(p => p.presence.host === 1 && p.kind === 'viewer' && own(codeOf(p)) === at)); n++) await new Promise(r => setTimeout(r, 100))   // only the one a code belongs to can host it
-    if (!owner) { line.say(JSON.stringify({t: 'no', why: 'That server is not running now.'})); return line.close() }
+    at = String(m.room); const until = Date.now() + (m.wait ? 120000 : 0)   // by an invitation, or back into a fight: the owner may just be in another app
+    for (;;) try { const to = await enter('hm-' + at.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 12)); if (gone) return exit(to.name, to); r = to; break } catch (e) { if (Date.now() > until || line.readyState !== 1 || e.blocked && !m.back) throw e }
+    let owner; for (let n = 0; (n < 40 || Date.now() < until) && line.readyState === 1 && !(owner = r.peers().find(p => p.presence.host === 1 && p.kind === 'viewer' && own(codeOf(p)) === at)); n++) await new Promise(r => setTimeout(r, 100))   // only the one a code belongs to can host it
     if (line.readyState !== 1) return
-    const visit = fresh()
-    wire = channel(await enter(`${r.name}-${visit}`), owner.peer, t => bytesOf(t, (w, raw) => { if (w.t === 'go') { g = w.seed; heard = 0; thumbs = []; first = 0; quiet(r.presence({g, n: 0, i: '', k: 0})) } line.say(raw) }, b => { got(b); line.say(b) }), () => line.close(1006))
+    if (!owner) { line.say(JSON.stringify({t: 'no', why: 'That server is not running now.'})); return line.close() }
+    const visit = fresh(), pair = await enter(`${r.name}-${visit}`); if (gone) return exit(pair.name, pair)
+    wire = channel(pair, owner.peer, t => bytesOf(t, (w, raw) => { if (w.t === 'go') { g = w.seed; heard = 0; told = -1; thumbs = []; first = 0; quiet(r.presence({g, n: 0, i: '', k: 0})) } line.say(raw) }, b => { got(b); line.say(b) }), () => line.close(1006))
     const got = b => { if (b[0] === 2 && b.length > 6) { const n = view(b).getUint32(1, true), last = n + b[5] - 1; if (n <= heard + 1 && last > heard) heard = last } }
     off = r.onPeers(() => {
-      const p = r.peers().find(p => p.peer === owner.peer)?.presence; if (!p || p.g !== g || !g || typeof p.d !== 'string' || !(p.c > 0 && p.c <= TAIL)) return
-      const all = unpack(p.d.slice(0, 4000)), skip = Math.max(0, heard + 1 - p.n), size = all.length / p.c; if (skip >= p.c || p.n > heard + 1 || size % 8) { if (p.n > heard + 1) quiet(r.presence({k: heard})); return }
-      const b = new Uint8Array(7 + (p.c - skip) * size); b[0] = 2; view(b).setUint32(1, p.n + skip, true); b[5] = p.c - skip; view(b).setInt8(6, Math.max(-100, Math.min(100, p.e?.[me] | 0))); b.set(all.subarray(skip * size), 7); got(b); line.say(b)
+      const p = r.peers().find(p => p.peer === owner.peer)?.presence; if (!p || p.g !== g || !g || typeof p.d !== 'string' || !Number.isInteger(p.n) || !(whole(p.c) > 0 && p.c <= TAIL)) return
+      const all = unpack(p.d.slice(0, 4000)), skip = Math.max(0, heard + 1 - p.n), size = all.length / p.c; if (skip >= p.c || p.n > heard + 1 || size % 8) { if (p.n > heard + 1 && told !== heard) quiet(r.presence({k: told = heard})); return }
+      const b = new Uint8Array(7 + (p.c - skip) * size); b[0] = 2; view(b).setUint32(1, p.n + skip, true); b[5] = p.c - skip; view(b).setInt8(6, Math.max(-100, Math.min(100, whole(p.e?.[me])))); b.set(all.subarray(skip * size), 7); got(b); line.say(b)
     })
     quiet(r.presence({in: visit, g: null, i: null, k: null, host: null})); wire.send(JSON.stringify({...m, pass: undefined, name: name()}))
   }
@@ -164,7 +167,7 @@ function hub() {
       if (here.length && (back !== f.yes || f.name !== spellName(code))) { f.yes = back; f.name = spellName(code); keep() }
       const p = here.find(p => p.presence.at) ?? here[0]
       if (f.yes) friends.push({code, name: f.name, online: !!p, ...(typeof p?.presence.at === 'string' ? {room: text(p.presence.at, 12)} : {})}); else asked.push({code, name: f.name})
-      const c = p?.presence.call; if (f.yes && c && c.to === mine && c.n > (rang.get(code) ?? started)) { rang.set(code, c.n); say({t: 'call', name: f.name, room: text(c.room, 12)}) }
+      const c = p?.presence.call; if (f.yes && c && c.to === mine && whole(c.n) > (rang.get(code) ?? started)) { rang.set(code, c.n); say({t: 'call', name: f.name, room: text(c.room, 12)}) }
     }
     for (const p of people()) { const code = codeOf(p); if (code !== mine && !mates[code] && !turned.has(code) && !asks.some(a => a.code === code) && Array.isArray(p.presence.fr) && p.presence.fr.includes(mine)) asks.push({code, name: text(p.presence.n, 16) || 'Someone'}) }
     const list = JSON.stringify({t: 'friends', friends, asks, asked}); if (list !== shown) { shown = list; line.say(list) }
@@ -177,6 +180,6 @@ function hub() {
   return line
 }
 /// The servers on this page that anyone may join.
-const list = () => people().filter(p => p.presence.s && p.presence.s.room === own(codeOf(p))).map(p => { const s = p.presence.s; return {room: s.room, name: text(s.name, 24), here: s.here | 0, size: s.size | 0, fighting: !!s.fighting, versus: !!s.versus, rules: String(s.rules)} })
-return {hub, play, list}
+const list = () => people().filter(p => p.presence.s && p.presence.s.room === own(codeOf(p))).map(p => { const s = p.presence.s; return {room: s.room, name: text(s.name, 24), here: whole(s.here), size: whole(s.size), fighting: !!s.fighting, versus: !!s.versus, rules: text(s.rules, 20)} })
+return {hub, play, list, up: () => room.up?.() ?? true, blocked: () => room.blocked?.() ?? false}
 }

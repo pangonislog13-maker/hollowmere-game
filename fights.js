@@ -16,7 +16,7 @@ const nobody = new Uint8Array(PAD), view = a => new DataView(a.buffer, a.byteOff
 const hostOf = r => r.players.find(p => p.ws && p.code === r.owner) ?? r.players.find(p => p.ws)   // someone keeps it going while the owner is out
 const roster = r => r.players.map(p => ({code: p.code, name: p.name, hero: p.hero, xp: p.save.split(',')[0] | 0, here: !!p.ws}))
 const news = r => r.players.forEach(p => send(p.ws, {t: 'room', room: r.code, name: r.name, open: r.open, versus: r.versus, size: r.size, owner: r.owner, land: r.land, host: hostOf(r)?.code, fighting: !!r.fight, players: roster(r)}))
-const heroOf = m => ({hero: Number.isInteger(m.hero) && m.hero >= 0 && m.hero < 6 ? m.hero : 0, save: /^[\d,]{1,80}(\|\d{1,3}\|[\d,]{0,20})?$/.test(m.save) ? m.save : '0'})
+const heroOf = m => ({hero: Number.isInteger(m.hero) && m.hero >= 0 && m.hero < 16 ? m.hero : 0, save: /^[\d,]{1,80}(\|\d{1,3}\|[\d,]{0,20})?$/.test(m.save) ? String(m.save) : '0'})
 
 function go(r, p) {
   const f = r.fight, seat = f.party.findIndex(s => s.code === p.code)
@@ -52,7 +52,7 @@ const join = all => { const o = new Uint8Array(all.reduce((n, a) => n + a.length
 const packet = (f, from, frames, early) => { const b = new Uint8Array(7); b[0] = 2; view(b).setUint32(1, from, true); b[5] = frames.length; view(b).setInt8(6, Math.max(-100, Math.min(100, early))); return join([b, ...frames]) }
 function rejoin(r, p) {
   const f = r.fight, s = f.party.find(s => s.code === p.code)
-  if (f.frame > f.log.length) return send(p.ws, {t: 'no', why: 'That fight has gone on too long to come back to. You can join the next.'})
+  if (f.frame > LONGEST) return send(p.ws, {t: 'no', why: 'That fight has gone on too long to come back to. You can join the next.'})
   go(r, p); s.margin = 99; s.shown = 3
   for (let i = 0; i < f.log.length; i += chunk) p.ws?.send(packet(f, i + 1, f.log.slice(i, i + chunk), 3))
 }
@@ -63,17 +63,22 @@ function step(r) {
     if (++s.quiet > 180) pad = setKeys(new Uint8Array(PAD), AWAY)   // three silent seconds: lies down until they are back
     return s.prev = pad
   }), frame = join(pads)
-  if (f.log.length < LONGEST) f.log.push(frame)
+  f.log.push(frame); if (f.frame > LONGEST) f.log[f.frame - LONGEST - 1] = null   // whoever falls behind is given what they missed, however long it has gone on
   f.party.forEach((s, i) => {
     if (f.frame % 30 === 0) { s.shown = s.margin === 99 ? 3 : s.margin; s.margin = 99 }
-    const p = r.players.find(p => p.code === s.code); if (p?.ws?.readyState === 1) { if (p.ws.bufferedAmount > 1 << 20) p.ws.terminate(); else p.ws.send(packet(f, f.frame, [frame], s.shown)) }
+    const p = r.players.find(p => p.code === s.code); if (p?.ws?.readyState === 1) { if (p.ws.bufferedAmount > (1 << 20) + Math.min(f.frame, LONGEST) * frame.length) p.ws.terminate(); else p.ws.send(packet(f, f.frame, [frame], s.shown)) }
   })
+  if (f.party.some(s => s.quiet === 181 || s.quiet === 3600)) settle(r)
 }
-function end(r, waves) { say('over', r.code, 'held', waves, 'checks', r.fight.checks, 'odd', r.fight.odd); r.fight = null; r.players = r.players.filter(p => p.ws); r.players.forEach(p => send(p.ws, {t: 'end', waves})); news(r) }
-/// More than half of those still here must say it is over.
-function settle(r) { const f = r.fight; if (!f) return; const here = f.party.filter(s => r.players.some(p => p.code === s.code && p.ws)); if (here.length && here.filter(s => f.over.has(s.code)).length * 2 > here.length) end(r, f.waves) }
+function end(r, waves) { r.waves = waves; say('over', r.code, 'held', waves, 'checks', r.fight.checks, 'odd', r.fight.odd); r.fight = null; r.players = r.players.filter(p => p.ws); r.players.forEach(p => send(p.ws, {t: 'end', waves})); news(r) }
+/// More than half of those still here must say it is over. A page out of sight says nothing at all and does not count; nobody left for a minute ends it too.
+function settle(r) {
+  const f = r.fight; if (!f) return; const on = s => r.players.find(p => p.code === s.code)
+  if (!f.party.some(s => on(s) && (on(s).ws || s.quiet < 3600))) return end(r, f.waves ?? 0)
+  const here = f.party.filter(s => on(s)?.ws && (s.quiet <= 180 || f.over.has(s.code))); if (here.length && here.filter(s => f.over.has(s.code)).length * 2 > here.length) end(r, f.waves)
+}
 
-const clock = setInterval(() => {
+const turn = () => {
   const now = performance.now()
   for (const [c, r] of rooms) {
     const f = r.fight
@@ -81,10 +86,10 @@ const clock = setInterval(() => {
     r.empty = undefined
     if (!f) continue
     if (!f.next) { if (f.frame || Date.now() > f.waiting || f.party.every(s => s.ready || !r.players.some(p => p.code === s.code && p.ws))) f.next = now; else continue }
-    for (let n = 0; f.next <= now && n < 30; n++) { step(r); f.next += 1000 / 60 }
+    for (let n = 0; r.fight === f && f.next <= now && n < 30; n++) { step(r); f.next += 1000 / 60 }
     if (now - f.next > 500) f.next = now   // the machine slept
   }
-}, 4); clock.unref?.()
+}, clock = setInterval(turn, 4); clock.unref?.()
 
 /// Someone's line to the rooms: `hear` takes each message, as an object or as bytes, `gone` when the line has broken.
 function play(ws) {
@@ -117,7 +122,7 @@ function play(ws) {
         p = {code: who.c}; r.players.push(p)
       }
       clearTimeout(late); Object.assign(p, {ws, name: tidy(who.n), ...heroOf(m)}); news(r)
-      if (r.fight?.party.some(s => s.code === p.code)) rejoin(r, p)
+      if (r.fight?.party.some(s => s.code === p.code)) rejoin(r, p); else if (m.back) send(ws, {t: 'end', waves: r.waves ?? 0, missed: true})   // it ended while they were out
       return
     }
     if (!p) return
@@ -139,9 +144,8 @@ function play(ws) {
   }, gone() {
     clearTimeout(late); if (!p || p.ws !== ws) return
     p.ws = null; if (!r.fight) r.players = r.players.filter(q => q !== p)   // from a fight they may come back
-    if (!r.players.length) return rooms.delete(r.code)
     news(r); settle(r)
   }}
 }
-return {rooms, play, tidy, code, send, close: () => clearInterval(clock)}
+return {rooms, play, turn, tidy, code, send, close: () => clearInterval(clock)}
 }

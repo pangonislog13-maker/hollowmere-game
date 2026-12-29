@@ -169,7 +169,7 @@ function hub() {
     for (const p of people()) { const code = codeOf(p); if (code !== mine && !mates[code] && !turned.has(code) && !asks.some(a => a.code === code) && Array.isArray(p.presence.fr) && p.presence.fr.includes(mine)) asks.push({code, name: text(p.presence.n, 16) || 'Someone'}) }
     const list = JSON.stringify({t: 'friends', friends, asks, asked}); if (list !== shown) { shown = list; line.say(list) }
     const s = host?.rules.rooms.get(host.code), all = {v: 1, n: name(), at, call, fr: people().map(codeOf).filter((c, i, a) => mates[c] && a.indexOf(c) === i).slice(0, 60),
-      s: s?.open ? {room: s.code, name: s.name, here: s.players.filter(p => p.ws).length, size: s.size, fighting: !!s.fight, rules: s.rules} : null}
+      s: s?.open ? {room: s.code, name: s.name, here: s.players.filter(p => p.ws).length, size: s.size, fighting: !!s.fight, versus: s.versus, rules: s.rules} : null}
     const now = JSON.stringify(all); if (now !== last) { last = now; quiet(room.presence(all)) }
   }
   const started = Date.now() - 5000, off = room.onPeers(look), beat = setInterval(look, 700)
@@ -177,6 +177,6 @@ function hub() {
   return line
 }
 /// The servers on this page that anyone may join.
-const list = () => people().filter(p => p.presence.s && p.presence.s.room === own(codeOf(p))).map(p => { const s = p.presence.s; return {room: s.room, name: text(s.name, 24), here: s.here | 0, size: s.size | 0, fighting: !!s.fighting, rules: String(s.rules)} })
+const list = () => people().filter(p => p.presence.s && p.presence.s.room === own(codeOf(p))).map(p => { const s = p.presence.s; return {room: s.room, name: text(s.name, 24), here: s.here | 0, size: s.size | 0, fighting: !!s.fighting, versus: !!s.versus, rules: String(s.rules)} })
 return {hub, play, list}
 }

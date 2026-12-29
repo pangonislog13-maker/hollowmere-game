@@ -15,16 +15,16 @@ const nobody = new Uint8Array(PAD), view = a => new DataView(a.buffer, a.byteOff
 
 const hostOf = r => r.players.find(p => p.ws && p.code === r.owner) ?? r.players.find(p => p.ws)   // someone keeps it going while the owner is out
 const roster = r => r.players.map(p => ({code: p.code, name: p.name, hero: p.hero, xp: p.save.split(',')[0] | 0, here: !!p.ws}))
-const news = r => r.players.forEach(p => send(p.ws, {t: 'room', room: r.code, name: r.name, open: r.open, size: r.size, owner: r.owner, land: r.land, host: hostOf(r)?.code, fighting: !!r.fight, players: roster(r)}))
+const news = r => r.players.forEach(p => send(p.ws, {t: 'room', room: r.code, name: r.name, open: r.open, versus: r.versus, size: r.size, owner: r.owner, land: r.land, host: hostOf(r)?.code, fighting: !!r.fight, players: roster(r)}))
 const heroOf = m => ({hero: Number.isInteger(m.hero) && m.hero >= 0 && m.hero < 6 ? m.hero : 0, save: /^[\d,]{1,80}(\|\d{1,3}\|[\d,]{0,20})?$/.test(m.save) ? m.save : '0'})
 
 function go(r, p) {
   const f = r.fight, seat = f.party.findIndex(s => s.code === p.code)
-  send(p.ws, {t: 'go', land: f.land, seed: f.seed, seat, names: f.party.map(s => s.name), party: f.party.map(s => [s.hero, s.save])})
+  send(p.ws, {t: 'go', versus: f.versus, land: f.land, seed: f.seed, seat, names: f.party.map(s => s.name), party: f.party.map(s => [s.hero, s.save])})
 }
 function start(r) {
-  const party = r.players.filter(p => p.ws).slice(0, r.size)
-  r.fight = {land: r.land, seed: random() % (2 ** 31 - 1) + 1, frame: 0, next: 0, waiting: Date.now() + 25e3, log: [], stamps: new Map(), over: new Set(), checks: 0, odd: 0,
+  const party = r.players.filter(p => p.ws).slice(0, r.size); if (r.versus && party.length < 2) return
+  r.fight = {land: r.land, versus: r.versus, seed: random() % (2 ** 31 - 1) + 1, frame: 0, next: 0, waiting: Date.now() + 25e3, log: [], stamps: new Map(), over: new Set(), checks: 0, odd: 0,
     party: party.map(p => ({code: p.code, name: p.name, hero: p.hero, save: p.save, prev: nobody, had: new Map(), late: null, margin: 99, shown: 3, quiet: 0, ready: false, redone: false}))}
   party.forEach(p => go(r, p)); news(r); say('fight', r.code, party.length)
 }
@@ -96,7 +96,7 @@ function play(ws) {
       const who = check(m.pass); if (!who) return send(ws, {t: 'no', why: 'Your pass has run out. Try again.'})
       const rules = String(m.rules).slice(0, 20)
       if (m.make && typeof m.make === 'object') {   // their own server: starts it, or goes in if it runs already
-        const c = own(who.c), up = rooms.get(c), wish = {name: tidy(m.make.name, 24, tidy(who.n) + '’s server'), open: m.make.open === true, size: [2, 3, 4].includes(m.make.size) ? m.make.size : SEATS}
+        const c = own(who.c), up = rooms.get(c), wish = {name: tidy(m.make.name, 24, tidy(who.n) + '’s server'), open: m.make.open === true, versus: m.make.versus === true, size: [2, 3, 4].includes(m.make.size) ? m.make.size : SEATS}
         if (up && up.owner === who.c && up.rules === rules) r = Object.assign(up, wish)
         else {
           if (rooms.size >= 500) return send(ws, {t: 'no', why: 'This region is full. Try another.'})
@@ -125,6 +125,8 @@ function play(ws) {
     switch (m.t) {
       case 'hero': Object.assign(p, heroOf(m)); if (!f) news(r); break
       case 'land': if (host && !f && [0, 1, 2].includes(m.land)) { r.land = m.land; news(r) } break
+      case 'mode': if (host && !f) { r.versus = m.versus === true; news(r) } break
+      case 'open': if (p.code === r.owner) { r.open = m.open === true; news(r) } break
       case 'out': {   // the owner sends someone away, until the server stops
         const q = p.code === r.owner && m.code !== p.code && r.players.find(q => q.code === m.code); if (!q) break
         r.out.add(q.code); r.players = r.players.filter(x => x !== q); send(q.ws, {t: 'no', why: 'The owner has removed you from that server.'}); q.ws?.close(); q.ws = null; news(r); settle(r); break

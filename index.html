@@ -5,7 +5,7 @@
 <title>Hollowmere</title>
 <meta name="claude:search" content="Hollowmere, a 3D medieval action game played with two thumbs on a phone held sideways. Pick one of six heroes, each with their own weapon and lantern move, choose one of three worlds, and light its five cold fires again or hold its arena wave after wave, past bandits, skeletons, wolves, trolls and five keepers who have forgotten their own names. The left thumb moves; the right thumb looks, strikes, blocks and dodges.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<meta name="hollowmere-open" content="">   <!-- where the game runs without a login; a page on claude.ai sends players there to play together -->
+<meta name="hollowmere-open" content="https://pangonislog13-maker.github.io/hollowmere-game/">   <!-- where the game runs without a login; a page on claude.ai sends players there to play together -->
 <meta name="hollowmere-server" content="">   <!-- where the hub is, when it is not where this page came from -->
 <style>
 :root{color-scheme:dark;--parchment:#f2e6c7;--ink:#1f1714;--crimson:#b32121;--serif:"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
@@ -24,14 +24,18 @@ h1{margin:0;font:700 clamp(28px,min(11cqh,5.4cqw),42px)/1.05 var(--serif)}
 .mode{text-align:left;font-size:22px;padding:8px 16px;min-height:64px}.mode span{display:block;margin-top:4px;font:14px/1.35 system-ui,sans-serif}
 .mode:disabled{color:#cfc3a6;cursor:default}
 #menu header{display:flex;justify-content:space-between;align-items:center;gap:12px}#menu header button{padding:4px 18px}
-#home,#setup,#together,#settings,#making,#finding{flex:none}#together,#settings,#making,#finding{display:flex;flex-direction:column;gap:8px}
+#home,#setup,#together,#settings{flex:none}#together,#settings{display:flex;flex-direction:column;gap:8px}
 #menu h2{margin:8px 0 0;font:700 19px/1.2 var(--serif)}#menu p.note{margin:0;min-height:0}#menu p.note:empty{display:none}
 #menu input,#menu select{min-height:44px;width:100%;padding:4px 10px;font:16px/1.2 system-ui,sans-serif;color:var(--parchment);background:#1f1714bf;border:2px solid #f2e6c759;border-radius:0;-webkit-user-select:text;user-select:text}
 #menu input:focus-visible,#menu select:focus-visible{outline:3px solid #fff;outline-offset:2px}#menu input::placeholder{color:#cfc3a6}
-#menu input[type=range]{padding:0;border:0;background:none;accent-color:var(--crimson)}#menu input[type=checkbox]{width:28px;min-height:28px;margin:8px 0;accent-color:var(--crimson)}
+#crew .set{display:flex;font:16px/1.3 system-ui,sans-serif}#menu input[type=range]{padding:0;border:0;background:none;accent-color:var(--crimson)}#menu input[type=checkbox]{width:28px;min-height:28px;margin:8px 0;accent-color:var(--crimson)}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.pair button{padding:4px 18px}
 .set{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:8px;min-height:44px}
 .list{list-style:none;margin:0;padding:0}.list li{display:flex;align-items:center;gap:8px;min-height:52px;border-bottom:1px solid #f2e6c726}.list li>span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.list small{display:block;font-size:13px;color:#cfc3a6}.list button{padding:4px 14px;font-size:15px}
+#lines{display:flex;flex-direction:column;gap:8px}#menu #quick{background:var(--crimson);border-color:var(--crimson);color:#fff;font-size:21px;min-height:50px}#servers{min-height:54px}#servers li:only-child.none{color:#cfc3a6;font-size:15px;border:0}
+summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.2 var(--serif);cursor:pointer}summary::before{content:'+';width:14px}[open]>summary::before{content:'\2212'}summary:focus-visible{outline:3px solid #fff}
+#crew #kinds{display:grid;grid-template-columns:1fr 1fr;gap:8px}#kinds button{min-height:44px;padding:4px}#kinds [aria-pressed=true]{background:var(--parchment);color:var(--ink,#1f1714)}
+.lefty #mates{left:auto;right:10px;top:62px}
 #crew{margin:0 0 4px;font:700 17px/1.4 var(--serif)}#asking{display:flex;flex-wrap:wrap;gap:8px;align-items:center}#asking button{padding:4px 14px;font-size:15px}
 #call{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--ink);border:2px solid #f2e6c759}#call button{padding:4px 18px}
 #mates{left:10px;top:90px;display:grid;gap:5px;width:min(126px,16.8%)}#mates .bar{height:5px;margin-top:2px}#mates span{font:700 13px/1 var(--serif);text-shadow:0 1px 1px #000a;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -106,31 +110,33 @@ h1{margin:0;font:700 clamp(28px,min(11cqh,5.4cqw),42px)/1.05 var(--serif)}
     <div id="home"><header><h1>Hollowmere</h1><button id="toSettings">Settings</button></header>
       <button class="mode" id="campaign" disabled>Campaign<span></span></button>
       <button class="mode" id="arena" disabled>Arena<span></span></button>
-      <button class="mode" id="toTogether" disabled>Together<span>Hold the ring with up to three friends</span></button>
+      <button class="mode" id="toTogether" disabled>Together<span>Versus or side by side, up to four players</span></button>
       <button class="mode" id="merchant" disabled>Merchant<span></span></button></div>
     <div id="together" hidden><header><h1>Together</h1><button data-home>Back</button></header>
       <p class="note" id="note" role="status"></p>
-      <div id="lines"><div class="two"><button id="toMake">Make your server</button><button id="toFind">Find a server</button></div>
-      <form class="pair" id="enter" style="margin-top:8px"><input id="roomCode" placeholder="Server code" aria-label="Server code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false"><button>Join</button></form>
-      <h2>Friends</h2>
-      <p class="note">Your code: <b id="myCode"></b></p>
+      <div id="lines"><div class="two"><button id="quick">Play now</button><button id="toMake">Make a server</button></div>
+      <h2>Servers</h2><ul class="list" id="servers"></ul>
+      <details id="others"><summary>Friends and codes</summary>
+      <form class="pair" id="enter"><input id="roomCode" placeholder="Server code" aria-label="Server code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false"><button>Join</button></form>
+      <p class="note" style="margin-top:8px">Your friend code: <b id="myCode"></b></p>
       <form class="pair" id="befriend"><input id="friendCode" placeholder="A friend’s code" aria-label="A friend’s code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false"><button>Add</button></form>
-      <ul class="list" id="friends"></ul></div></div>
-    <form id="making" hidden><header><h1>Your server</h1><button type="button" data-together>Back</button></header>
-      <label class="set">Name<input id="makeName" maxlength="24" autocomplete="off" spellcheck="false"></label>
-      <label class="set">Region<select class="regions"></select></label>
-      <label class="set">Players<select id="makeSize"><option>2</option><option>3</option><option>4</option></select></label>
-      <label class="set">Who can join<select id="makeOpen"><option value="">Only with the code</option><option value="1">Anyone</option></select></label>
-      <button id="make">Start your server</button></form>
-    <div id="finding" hidden><header><h1>Servers</h1><button data-together>Back</button></header>
-      <p class="note" id="found" role="status"></p><ul class="list" id="servers"></ul><button id="look">Look again</button></div>
+      <ul class="list" id="friends"></ul></details></div></div>
     <div id="settings" hidden><header><h1>Settings</h1><button data-home>Back</button></header>
       <label class="set">Name<input id="setName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Wanderer"></label>
+      <h2>Controls</h2>
+      <label class="set">Look speed<input id="setLook" type="range" min="0.4" max="2.5" step="0.1"></label>
+      <label class="set">Button size<input id="setSize" type="range" min="0.8" max="1.2" step="0.05"></label>
+      <label class="set">Left-handed<input id="setLefty" type="checkbox"></label>
+      <label class="set">Look upside down<input id="setInvert" type="checkbox"></label>
+      <label class="set">Start in first person<input id="setFirst" type="checkbox"></label>
+      <h2>Sound and feel</h2>
+      <label class="set">Sound<input id="setSound" type="range" min="0" max="1" step="0.05"></label>
+      <label class="set">Shaking picture<input id="setShake" type="checkbox"></label>
+      <label class="set" id="buzzes">Vibration<input id="setBuzz" type="checkbox"></label>
+      <h2>Your server</h2>
+      <label class="set">Its name<input id="setServer" maxlength="24" autocomplete="off" spellcheck="false"></label>
       <label class="set">Region<select id="setRegion" class="regions"></select></label>
       <p class="note" id="regionNote" role="status"></p>
-      <label class="set">Sound<input id="setSound" type="range" min="0" max="1" step="0.05"></label>
-      <label class="set">Look speed<input id="setLook" type="range" min="0.4" max="2.5" step="0.1"></label>
-      <label class="set">Look upside down<input id="setInvert" type="checkbox"></label>
       <label class="set">Server address<input id="setHome" type="url" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="The game’s own"></label>
       <p class="note">Only for a server someone runs themselves.</p></div>
     <div id="setup" hidden><header><h1 id="mode"></h1><button id="back">Back</button></header>
@@ -161,7 +167,7 @@ let ring = 0, held = 0, fresh = false                  // 3 in the arena, whose 
 let hero = 0, world = 0, heroes = [], worlds = [], ticket = 0, landIndex = -1
 let playing = false, paused = false, last = 0
 let room = null, fight = null                          // the room we are in with others, and the fight it is having: {names, seat, over}
-const set = {name: '', region: '', sound: 1, look: 1, invert: false, home: '', make: {name: '', size: 4, open: false}}; try { Object.assign(set, JSON.parse(localStorage.getItem('settings'))) } catch {}
+const set = {name: '', region: '', sound: 1, look: 1, invert: false, home: '', size: 1, lefty: false, first: false, shake: true, buzz: true, server: '', closed: false, versus: false}; try { Object.assign(set, JSON.parse(localStorage.getItem('settings'))) } catch {}
 
 // ---------- Drawing: same lights, fog and materials as Stage.swift ----------
 const renderer = new T.WebGLRenderer({antialias: true, powerPreference: 'high-performance'})
@@ -325,7 +331,7 @@ function draw() {
   spot.set(o[8] - Math.sin(o[4]) * 12, o[9], o[10] - Math.cos(o[4]) * 12)
   for (const a of [sunX, sunY]) { const d = spot.dot(a), t = 52 / 2048; spot.addScaledVector(a, Math.round(d / t) * t - d) }   // moves by whole shadow dots, so edges hold still
   for (const s of suns) { s.target.position.copy(spot); s.position.copy(spot).addScaledVector(toSun, 60) }
-  let at = 40
+  let at = 44
   const place = m => { const a = o, i = at; m.matrix.set(a[i], a[i + 3], a[i + 6], a[i + 9], a[i + 1], a[i + 4], a[i + 7], a[i + 10], a[i + 2], a[i + 5], a[i + 8], a[i + 11], 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true; at += 12 }
   arrows.forEach((m, i) => { m.visible = i < o[21]; if (m.visible) place(m) })
   const n = o[22]; trail.visible = n > 1
@@ -407,24 +413,24 @@ const keys = [   // name, distance from right, distance from bottom, size, bits 
 })
 /// On a narrow picture the keys shrink, or the outer ones would lie over the hero.
 function fitKeys() {
-  const s = Math.min(1, width / 667)
-  for (const k of keys) { const [x, y, d] = [k.x, k.y, k.d] = k.full.map(n => n * s); Object.assign(k.el.style, {right: x - d / 2 + 'px', bottom: y - d / 2 + 'px', width: d + 'px', height: d + 'px', transform: 'none'}) }
+  const s = Math.min(1, width / 667) * set.size, [side, free] = set.lefty ? ['left', 'right'] : ['right', 'left']; pad.classList.toggle('lefty', set.lefty)
+  for (const k of keys) { const [x, y, d] = [k.x, k.y, k.d] = k.full.map(n => n * s); Object.assign(k.el.style, {[side]: x - d / 2 + 'px', [free]: 'auto', bottom: y - d / 2 + 'px', width: d + 'px', height: d + 'px', transform: 'none'}) }
 }
 function stick(x, y, kx = x, ky = y) { for (const [id, a, b] of [['base', x, y], ['knob', kx, ky]]) { $(id).style.left = a + 'px'; $(id).style.top = b + 'px' } }
-const rest = () => stick(92, height - 88)
+const rest = () => stick(set.lefty ? width - 92 : 92, height - 88)
 /// Screen point to game point, allowing for the picture being turned on an upright phone.
 const local = e => sideways ? [e.clientY, height - e.clientX] : [e.clientX, e.clientY]
 function reset() { Object.assign(input, {mx: 0, my: 0, lx: 0, ly: 0, keys: input.keys & 64}); roles.clear(); keys.forEach(k => k.el.classList.remove('down')); rest() }
 
 pad.addEventListener('pointerdown', e => {
   if (paused || e.target.id === 'leave') return
-  const [x, y] = local(e)
+  const [x, y] = local(e), away = set.lefty ? x : width - x   // from the side with the keys
   // Nearest button within a forgiving radius, so thumbs need not be exact.
-  const [key, gap] = keys.map(k => [k, Math.hypot(width - k.x - x, height - k.y - y) - k.d / 2]).sort((a, b) => a[1] - b[1])[0]
+  const [key, gap] = keys.map(k => [k, Math.hypot(k.x - away, height - k.y - y) - k.d / 2]).sort((a, b) => a[1] - b[1])[0]
   if (gap < 8) {
     roles.set(e.pointerId, {key, x, y}); key.el.classList.add('down'); input.keys |= key.press
     if (key.id === 'view') input.keys ^= 64
-  } else if (x < width * 0.45) { roles.set(e.pointerId, {stick: true, x, y}); stick(x, y) }
+  } else if (width - away < width * 0.45) { roles.set(e.pointerId, {stick: true, x, y}); stick(x, y) }
   else roles.set(e.pointerId, {look: true, x, y})
   try { pad.setPointerCapture(e.pointerId) } catch {}
 })
@@ -459,11 +465,12 @@ function saved(i) { try { const m = +localStorage.getItem(saveKey(i)) & 31; retu
 const write = (e, t) => { if (e.textContent !== t) e.textContent = t }, setText = (id, t) => write($(id), t)
 const readText = n => new TextDecoder().decode(new Uint8Array(W.memory.buffer, W.textPtr(), n)).split('\n')
 
+const worldWords = () => { if (room) $('worldText').textContent = room.versus ? 'Everyone for themselves, all equally strong. First to fell five wins.' : 'Foes are tougher the more of you there are. Stand by a fallen friend and they get up.' }
 async function load() {
   const mine = ++ticket, done = ring ? 0 : saved(world), n = done.toString(2).replaceAll('0', '').length, start = $('start')
   ;[...$('heroes').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); [...$('worlds').children].forEach((b, i) => b.setAttribute('aria-pressed', i === world))
   $('heroText').textContent = heroes[hero][1]; $('heroText').hidden = !!room; [...$('worlds').children].forEach(b => b.disabled = !!room && !hosting())
-  $('worldText').textContent = room ? 'Foes are tougher the more of you there are. Stand by a fallen friend and they get up.' : ring ? `Waves without end, a boss every fifth. The ${heroes[hero][0]} has ${best(hero) ? 'held ' + waves(best(hero)) : 'not fought here yet'}.` : n ? `${n} of 5 fires lit. Remembered: ${worlds[world].slice(2).filter((k, i) => done >> i & 1).join(', ')}.` : worlds[world][1] + '. Five cold fires to light.'
+  worldWords(); if (!room) $('worldText').textContent = ring ? `Waves without end, a boss every fifth. The ${heroes[hero][0]} has ${best(hero) ? 'held ' + waves(best(hero)) : 'not fought here yet'}.` : n ? `${n} of 5 fires lit. Remembered: ${worlds[world].slice(2).filter((k, i) => done >> i & 1).join(', ')}.` : worlds[world][1] + '. Five cold fires to light.'
   start.disabled = $('skills').disabled = $('arms').disabled = true; start.textContent = 'Raising the land…'
   let kept = ''; try { kept = localStorage.getItem(growthKey()) || '' } catch {}
   const bytes = new TextEncoder().encode(kept).subarray(0, 4096); new Uint8Array(W.memory.buffer, W.textPtr(), 4096).set(bytes); W.setGrowth(bytes.length)
@@ -478,7 +485,7 @@ async function load() {
 const bestKey = h => 'best-' + heroes[h][0], waves = n => n + (n === 1 ? ' wave' : ' waves')
 function best(h) { try { return +localStorage.getItem(bestKey(h)) || 0 } catch { return 0 } }
 /// The first screen: where each mode stands.
-const show = id => { for (const p of ['home', 'setup', 'together', 'settings', 'making', 'finding']) $(p).hidden = p !== id }
+const show = id => { for (const p of ['home', 'setup', 'together', 'settings']) $(p).hidden = p !== id }
 function home() {
   show('home')
   const lit = saved(world).toString(2).replaceAll('0', '').length, top = heroes.map((h, i) => i).sort((a, b) => best(b) - best(a))[0]
@@ -573,7 +580,7 @@ $('trade').onclick = () => { if ($('trade').ariaDisabled === 'true') return; rea
 $('shopDone').onclick = () => { $('shop').hidden = $('speech').hidden = true; $('menu').hidden = false; home(); $('merchant').focus({preventScroll: true}); load() }
 function begin() {
   $('menu').hidden = true; pad.hidden = false; reset(); if (!fight) W.begin(); playing = true; paused = false
-  held = 0; fresh = false; wake(); sound('horn', 0.7); hush(); announce(ring ? 'The ring gives back whoever fell in it.\nHold it as long as you can.' : 'Five fires kept this land’s names.\nLight them again.')
+  held = 0; fresh = false; input.keys = set.first ? 64 : 0; wake(); sound('horn', 0.7); hush(); if (!fight?.versus) announce(ring ? 'The ring gives back whoever fell in it.\nHold it as long as you can.' : 'Five fires kept this land’s names.\nLight them again.')
 }
 function setPaused(on) { if (!playing || paused && !$('result').hidden) return; paused = on; $('pause').hidden = !on || !$('kit').hidden; $('learn').hidden = $('swap').hidden = !!room; $('quit').textContent = room ? 'Leave the server' : 'Main menu'; reset(); if (!on) wake() }
 $('start').onclick = () => room ? tell({t: 'start'}) : begin(); $('leave').onclick = () => setPaused(true); $('resume').onclick = () => { if ($('result').hidden) return setPaused(false); if (room) return lobby(); finish(''); W.again(); setPaused(false); begin() }
@@ -584,15 +591,16 @@ function toMenu() { playing = paused = false; fight = null; finish(''); $('pause
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true) })
 
 const white = srgb(1, 0.95, 0.75), gold = srgb(1, 0.8, 0.4), amber = srgb(1, 0.75, 0.3), blood = srgb(0.6, 0.06, 0.05), chip = srgb(0.85, 0.8, 0.66), earth = srgb(0.55, 0.45, 0.32)
+const buzz = ms => set.buzz && navigator.vibrate?.(ms)   // iPhones have no such thing for pages
 function react(e, cleared) {
   const play = (name, volume = 1, rate = 1) => sound(name, volume * e.gain, e.pan, rate), heavy = e.b & 1, bony = e.b & 2
   switch (e.kind) {
     case 0: play(e.a ? 'heavySwing' : 'swing', 0.5); break
     case 1: play(e.a || heavy ? 'heavyHit' : 'hit', bony && !heavy ? 0.6 : 1, 0.9 + Math.random() * 0.22); if (bony) play('bone', 1, 0.85 + Math.random() * 0.35); burst(e.at, e.dir, e.a ? amber : bony ? chip : blood, e.a || heavy ? 38 : 20); break
     case 2: play('clang', 0.7); burst(e.at, e.dir, gold, 26); break
-    case 3: play('parry'); burst(e.at, e.dir, white, 60); break
+    case 3: buzz(30); play('parry'); burst(e.at, e.dir, white, 60); break
     case 16: play('parry', 0.35, 1.5); burst(e.at, e.dir, white, 14); break
-    case 4: play('hurt'); break
+    case 4: buzz(60); play('hurt'); break
     case 5: play('death', 0.8); break
     case 6: play('bow', 0.7); break
     case 7: play('roar', 0.8); break
@@ -604,7 +612,7 @@ function react(e, cleared) {
   }
 }
 function hud(line) {
-  const o = new Float32Array(W.memory.buffer, W.outPtr(), 40)
+  const o = new Float32Array(W.memory.buffer, W.outPtr(), 44)
   $('hp').style.transform = `scaleX(${Math.max(0, o[11])})`; $('stamina').style.transform = `scaleX(${Math.max(0, o[12])})`
   setText('place', line[0]); setText('goal', line[1]); setText('foe', line[2]); $('arrow').style.transform = `rotate(${o[14]}rad)`
   $('foeBar').hidden = !line[2]; $('foeHp').style.transform = `scaleX(${o[15]})`
@@ -613,7 +621,7 @@ function hud(line) {
   setText('gift', heroes[hero][2]); $('gift').style.setProperty('--k', o[25].toFixed(2)); $('gift').classList.toggle('ready', o[26] > 0)
   for (const i of [0, 1, 2, 3]) { const [title, note, state] = line[4 + i].split('\t'), b = $('skill' + i); b.classList.add('oath'); b.classList.toggle('live', state === '2'); b.classList.toggle('ready', state === '1'); setText('skill' + i, note ? title + '\n' + note : title) }
   setText('heal', 'Heal ' + o[13]); setText('lock', o[16] ? 'Locked' : 'Lock'); $('dot').hidden = !o[18]
-  $('mates').childNodes.forEach(m => { const hp = o[35 + m.seat]; write(m.firstChild, fight.names[m.seat] + (hp < 0 ? ', away' : hp ? '' : ', fallen')); m.lastChild.firstChild.style.transform = `scaleX(${Math.max(0, hp)})` })
+  $('mates').childNodes.forEach(m => { const hp = o[35 + m.seat]; write(m.firstChild, fight.names[m.seat] + (fight.versus ? ' ' + o[40 + m.seat] : '') + (hp < 0 ? ', away' : hp ? '' : ', fallen')); m.lastChild.firstChild.style.transform = `scaleX(${Math.max(0, hp)})` })
   if (o[17]) hush()
   else if (performance.now() >= bannerUntil && waiting.length) { words = waiting.shift(); bannerUntil = performance.now() + Math.max(3, words.length / 14) * 1000 }
   const cut = fight && (o[34] || !linked()); setText('banner', cut ? 'Waiting for the others…' : o[17] ? 'You have fallen' : words)
@@ -669,7 +677,7 @@ async function connect() {
   h.onclose = e => { if (hub !== h) return; $('lines').hidden = true; if (e.code === 4001) return note('You are playing on another screen now. Open this again to come back.'); note('The line is down. Trying again…'); setTimeout(connect, Math.min(15000, 1000 * 2 ** tries++)) }
   h.onmessage = e => {
     const m = JSON.parse(e.data)
-    if (m.t === 'you') { you = m; set.name = m.name; keep(); $('setName').value = m.name; if (m.key) try { localStorage.setItem(playerKey(), JSON.stringify({code: m.code, key: m.key})) } catch {} $('myCode').textContent = spell(m.code); if (room) ask({t: 'at', room: room.room}); if (asked) { join(asked); asked = '' } }
+    if (m.t === 'you') { you = m; set.name = m.name; keep(); $('setName').value = m.name; if (m.key) try { localStorage.setItem(playerKey(), JSON.stringify({code: m.code, key: m.key})) } catch {} $('myCode').textContent = spell(m.code); servers(); if (room) ask({t: 'at', room: room.room}); if (asked) { join(asked); asked = '' } }
     if (m.t === 'friends') { you = {...you, ...m}; listFriends() }
     if (m.t === 'pass') passes.shift()?.(m.pass)
     if (m.t === 'no') note(m.why)
@@ -683,6 +691,8 @@ function listFriends() {
     ...you.asks.map(f => row(f.name, 'would like to be your friend', make('button', 'Yes', () => ask({t: 'yes', code: f.code})), make('button', 'No', () => ask({t: 'drop', code: f.code})))),
     ...you.friends.map(f => row(f.name, f.room ? 'In server ' + f.room : f.online ? 'Here now' : 'Away', ...(f.room ? [make('button', 'Join', () => join(f.room))] : []), make('button', 'Remove', e => { const b = e.target; if (b.textContent === 'Sure?') ask({t: 'drop', code: f.code}); else b.textContent = 'Sure?' }))),
     ...you.asked.map(f => row(f.name, 'has not answered yet', make('button', 'Take back', () => ask({t: 'drop', code: f.code})))))
+  write($('others').firstElementChild, you.asks.length ? 'Friends and codes: someone asks' : you.friends.some(f => f.online) ? `Friends and codes, ${you.friends.filter(f => f.online).length} here now` : 'Friends and codes')
+  if (you.asks.length) $('others').open = true
   if (room) crew()
 }
 const pass = () => new Promise((r, no) => { passes.push(r); if (!ask({t: 'pass'}) && hub?.readyState !== 1) { passes.pop(); no(Error('The line is down.')) } setTimeout(() => no(Error('No answer from the server.')), 8000) })
@@ -697,45 +707,53 @@ async function join(code, wish) {
   rules ||= W.rules() >>> 0
   const l = line = socket(where.url + '/play'); l.binaryType = 'arraybuffer'; let in_ = false
   l.onopen = () => { const save = outfit(); tell({t: 'join', pass: slip, ...(code ? {room: code} : {make: wish}), hero, save, rules}) }
-  l.onclose = e => { if (line !== l) return; line = null; if (in_ && room && e.code !== 4001) return again(room.room); if (room) { toMenu(); room = null; show('together') } note(e.code === 4001 ? 'You are playing on another screen now.' : $('note').textContent.replace('Knocking…', 'That region does not answer.')) }
+  l.onclose = e => { if (line !== l) return; line = null; if (in_ && room && e.code !== 4001) return again(room.room); if (room) { toMenu(); room = null; show('together'); servers() } note(e.code === 4001 ? 'You are playing on another screen now.' : $('note').textContent.replace('Knocking…', 'That region does not answer.')) }
   l.onmessage = e => {
     if (typeof e.data !== 'string') { const b = new Uint8Array(e.data); if (fight && !fight.done) { new Uint8Array(W.memory.buffer, W.textPtr(), 16384).set(b); W.hear(b.length) } return }
     const m = JSON.parse(e.data)
-    if (m.t === 'no') { note(m.why); room = null; if (playing) toMenu(); show('together'); ask({t: 'at', room: null}); l.close() }
-    if (m.t === 'room') { const first = !in_; in_ = true; const moved = m.land !== world || ring !== 3; room = m; falls = 0; note(''); if (first) ask({t: 'at', room: m.room}); if (!fight && !playing) { world = m.land; if (first) choose(3); else if (moved) load() } crew() }
+    if (m.t === 'no') { note(m.why); room = null; if (playing) toMenu(); show('together'); servers(); ask({t: 'at', room: null}); l.close() }
+    if (m.t === 'room') { const first = !in_; in_ = true; const moved = m.land !== world || ring !== 3; room = m; falls = 0; note(''); if (first) ask({t: 'at', room: m.room}); if (!fight && !playing) { world = m.land; if (first) choose(3); else if (moved) load(); worldWords() } crew() }
     if (m.t === 'go') meet(m, where)
-    if (m.t === 'end' && fight) { fight.done = true; finish(`Together you held ${waves(m.waves)}.`) }
+    if (m.t === 'end' && fight) { fight.done = true; finish(fight.versus ? verdict() : `Together you held ${waves(m.waves)}.`) }
   }
 }
 let falls = 0
+/// Who won a versus fight, and how many each has felled.
+function verdict() {
+  const won = [...new Float32Array(W.memory.buffer, W.outPtr(), 44).subarray(40)], {names, seat} = fight, top = won.indexOf(5)
+  return [top < 0 ? 'Nobody is left to fight.' : top === seat ? 'You win!' : names[top] + ' wins.', ...names.map((n, i) => [n, won[i]]).sort((a, b) => b[1] - a[1]).map(([n, w]) => `${n}  ${w}`)].join('\n')
+}
 /// The line broke with a room open: goes back in, to the same fight if it still runs.
-function again(code) { if (!room) return; if (++falls > 6) { falls = 0; room = null; toMenu(); show('together'); return note('The line to the server is gone.') } setTimeout(() => room && !line && join(code), 700 * falls) }
+function again(code) { if (!room) return; if (++falls > 6) { falls = 0; room = null; toMenu(); show('together'); servers(); return note('The line to the server is gone.') } setTimeout(() => room && !line && join(code), 700 * falls) }
 const hangUp = () => { if (line) { line.onclose = null; tell({t: 'leave'}); line.close(); line = null } }
-function leave() { joining++; hangUp(); room = null; ask({t: 'at', room: null}); toMenu(); show('together'); load() }
+function leave() { joining++; hangUp(); room = null; ask({t: 'at', room: null}); toMenu(); show('together'); servers(); load() }
 function lobby() { toMenu(); world = room.land; choose(3) }
 /// Who is in the room, and what its button does.
 function crew() {
   if (!room || playing) return
   const here = room.players.filter(p => p.here), host = room.players.find(p => p.code === room.host)
-  $('crew').replaceChildren(make('span', `${room.room}, ${here.length} of ${room.size}, ${room.open ? 'open to anyone' : 'only with the code'}`), ...room.players.map(p => {
+  const kind = (text, versus) => { const b = make('button', text, () => { set.versus = versus; keep(); tell({t: 'mode', versus}) }); b.ariaPressed = room.versus === versus; b.disabled = !hosting() || room.fighting; return b }, kinds = make('div', ''); kinds.id = 'kinds'; kinds.append(kind('Waves', false), kind('Versus', true))
+  $('crew').replaceChildren(make('span', `${room.room}, ${here.length} of ${room.size}, ${room.open ? 'open' : 'only with the code'}`), kinds, ...room.players.map(p => {
     const d = make('div', ''); d.append(make('span', `${p.name}, ${heroes[p.hero][0]}${p.here ? '' : ' (away)'}`)); if (room.owner === you?.code && p.code !== you.code) d.append(make('button', 'Send away', () => tell({t: 'out', code: p.code}))); return d
   })); $('crew').firstChild.className = 'code'
   const free = (you?.friends || []).filter(f => f.online && !here.some(p => p.code === f.code)); $('asking').hidden = !free.length || room.players.length >= room.size
   $('asking').replaceChildren(make('span', 'Ask in:'), ...free.map(f => make('button', f.name, e => { ask({t: 'call', code: f.code}); e.target.textContent = 'Asked'; e.target.disabled = true })))
-  if (page && !window.claude) $('crew').append(make('button', 'Invite with a link', async e => {
+  const doors = make('div', ''); $('crew').append(doors)
+  if (page && !window.claude) doors.append(make('button', 'Invite with a link', async e => {
     const b = e.target, url = location.origin + location.pathname + '#' + room.room
     try { if (navigator.share) return await navigator.share({title: 'Hollowmere', url}); await navigator.clipboard.writeText(url); b.textContent = 'Link copied' } catch (x) { if (x.name !== 'AbortError') b.textContent = url }
   }))
+  if (room.owner === you?.code) { const l = make('label', 'Open to anyone'), i = document.createElement('input'); l.className = 'set'; i.id = 'anyone'; i.type = 'checkbox'; i.checked = room.open; i.onchange = () => { set.closed = !i.checked; keep(); tell({t: 'open', open: i.checked}) }; l.append(i); doors.append(l) }
   const start = $('start'); if (start.textContent === 'Raising the land…' && start.disabled && landIndex !== world + ring) return
-  start.disabled = room.fighting || !hosting(); $('skills').disabled = $('arms').disabled = false
-  start.textContent = room.fighting ? 'They are fighting. Join the next one' : hosting() ? here.length > 1 ? `Start with ${here.length}` : 'Start alone' : `${host?.name ?? 'Someone'} starts the fight`
+  const few = room.versus && here.length < 2; start.disabled = room.fighting || !hosting() || few; $('skills').disabled = $('arms').disabled = false
+  start.textContent = room.fighting ? 'They are fighting. Join the next one' : few ? 'Waiting for a rival' : hosting() ? here.length > 1 ? `Start with ${here.length}` : 'Start alone' : `${host?.name ?? 'Someone'} starts the fight`
 }
 async function meet(g, where) {
   const turn = ++ticket; falls = 0; ring = 3; world = g.land; hero = g.party[g.seat][0]; $('tree').hidden = true; if (!$('kit').hidden) $('kitDone').click()
-  fight = {names: g.names, seat: g.seat, over: false, done: false}; held = 0
+  fight = {names: g.names, seat: g.seat, versus: !!g.versus, over: false, done: false}; held = 0
   if (!playing) { $('start').disabled = true; $('start').textContent = 'Raising the land…' }
   const text = new TextEncoder().encode(g.party.map(p => p.join('\t')).join('\n')); new Uint8Array(W.memory.buffer, W.textPtr(), 16384).set(text)
-  motes.length = 0; buildRigs(W.meet(3 + g.land, text.length, g.seat, g.seed, Math.round((Number.isFinite(where.ping) ? where.ping : 150) * 1.2 / 16.7) + 3))
+  motes.length = 0; buildRigs(W.meet(3 + g.land, text.length, g.seat, g.seed, Math.round((Number.isFinite(where.ping) ? where.ping : 150) * 1.2 / 16.7) + 3, g.versus ? 1 : 0))
   if (landIndex !== world + ring) await buildLand(turn)
   if (turn !== ticket || !fight) return
   $('mates').replaceChildren(...g.names.map((n, i) => { const d = make('div', ''), b = make('div', ''), k = document.createElement('i'); b.className = 'bar'; b.append(k); k.style.background = '#dba338'; d.append(make('span', n), b); d.seat = i; return d }).filter(d => d.seat !== g.seat))
@@ -746,17 +764,29 @@ function post() { for (let n; n = W.mail();) { const b = new Uint8Array(W.memory
 $('toTogether').onclick = () => { show('together')
   const open = document.querySelector('meta[name=hollowmere-open]').content
   if (window.claude && open && !set.home) { $('lines').hidden = true; const a = make('a', 'Play with friends'); a.href = open; a.style.color = 'inherit'; return $('note').replaceChildren('Playing together opens on its own page. Nobody needs a login. ', a) }
-  if (!hub || hub.readyState > 1) { $('lines').hidden = true; note('Looking for the server…'); connect() } }
-$('toMake').onclick = () => { $('makeName').value = set.make.name || `${you?.name || set.name || 'Wanderer'}’s server`; $('makeSize').value = set.make.size; $('makeOpen').value = set.make.open ? '1' : ''; listRegions(); show('making') }
-$('making').onsubmit = e => { e.preventDefault(); set.make = {name: $('makeName').value.trim(), size: +$('makeSize').value, open: !!$('makeOpen').value}; keep(); join(null, set.make) }
-$('toFind').onclick = $('look').onclick = async () => {
-  show('finding'); $('servers').replaceChildren(); $('found').textContent = page ? 'Looking…' : 'Looking in every region…'; rules ||= W.rules() >>> 0
-  const all = (await Promise.all(regions.map(async r => { try { return (page && r.id === 'PAGE' ? page.list() : await (await fetch(r.url + '/rooms', {cache: 'no-store', signal: AbortSignal.timeout(4000)})).json()).map(s => ({...s, ping: r.ping, where: r.name})) } catch { return [] } }))).flat()
-    .filter(s => s.rules === String(rules)).sort((a, b) => (a.here >= a.size) - (b.here >= b.size) || a.ping - b.ping)
-  $('found').textContent = all.length ? '' : 'Nobody has an open server right now. Make one, and others will see it here.'
-  $('servers').replaceChildren(...all.map(s => { const li = make('li', ''), t = make('span', s.name), b = make('button', s.here >= s.size ? 'Full' : 'Join', () => join(s.room)); t.append(make('small', `${s.where}, ${page ? '' : Math.round(s.ping) + ' ms, '}${s.here} of ${s.size}${s.fighting ? ', fighting' : ''}`)); b.disabled = s.here >= s.size; li.append(t, b); return li }))
+  if (!hub || hub.readyState > 1) { $('lines').hidden = true; note('Looking for the server…'); connect() } else servers() }
+const own = () => join(null, {name: set.server || `${you?.name || set.name || 'Wanderer'}’s server`, size: 4, open: !set.closed, versus: set.versus})
+$('toMake').onclick = own
+/// Every open server there is, the ones with room first.
+async function open() {
+  rules ||= W.rules() >>> 0
+  return (await Promise.all(regions.map(async r => { try { return (page && r.id === 'PAGE' ? page.list() : await (await fetch(r.url + '/rooms', {cache: 'no-store', signal: AbortSignal.timeout(4000)})).json()).map(s => ({...s, ping: r.ping, where: r.name})) } catch { return [] } }))).flat()
+    .filter(s => s.rules === String(rules)).sort((a, b) => (a.here >= a.size) - (b.here >= b.size) || a.fighting - b.fighting || a.ping - b.ping || b.here - a.here)
 }
-document.querySelectorAll('[data-together]').forEach(b => b.onclick = () => show('together'))
+let listed = '', listing = 0
+/// Keeps the list fresh for as long as it is on the screen.
+async function servers() {
+  clearTimeout(listing); if ($('together').hidden || playing || hub?.readyState !== 1) return
+  const all = await open(), now = JSON.stringify(all.map(s => [s.room, s.name, s.here, s.size, s.fighting, s.versus])); clearTimeout(listing); listing = setTimeout(servers, page ? 1000 : 4000)
+  if (now === listed) return; listed = now   // a button must not change under a thumb
+  $('servers').replaceChildren(...all.map(s => { const li = make('li', ''), t = make('span', s.name), b = make('button', s.here >= s.size ? 'Full' : 'Join', () => join(s.room)); t.append(make('small', `${s.versus ? 'Versus' : 'Waves'}, ${s.here} of ${s.size}${s.fighting ? ', fighting' : ''}${page ? '' : `, ${s.where}, ${Math.round(s.ping)} ms`}`)); b.disabled = s.here >= s.size; li.append(t, b); return li }))
+  if (!all.length) { const li = make('li', 'No open servers right now. Tap Play now to start one.'); li.className = 'none'; $('servers').append(li) }
+}
+/// Into the first server with room, or one's own when there is none. Waits a little, by chance, so two who tap at once find each other.
+$('quick').onclick = async () => {
+  const turn = ++joining, until = Date.now() + (page ? 1500 + Math.random() * 3000 : 0); note('Looking for a server…')
+  for (;;) { const s = (await open()).find(s => s.here < s.size); if (turn !== joining || $('together').hidden) return; if (s) return join(s.room); if (Date.now() >= until) return own(); await new Promise(r => setTimeout(r, 300)) }
+}
 $('enter').onsubmit = e => { e.preventDefault(); const c = $('roomCode').value.toUpperCase().replace(/[^0-9A-Z]/g, ''); $('roomCode').blur(); if (c.length > 6) join(c.slice(0, -5) + '-' + c.slice(-5)); else note('A server code looks like EUC-7K3FQ.') }
 $('befriend').onsubmit = e => { e.preventDefault(); note(''); ask({t: 'ask', code: $('friendCode').value}); $('friendCode').value = ''; $('friendCode').blur() }
 
@@ -769,7 +799,7 @@ function listRegions() {
   for (const s of document.querySelectorAll('.regions')) { s.replaceChildren(new Option(regions.length ? `Nearest: ${quick().name}` : 'Nearest', ''), ...list.map(([id, name]) => new Option(name + far(id), id))); s.value = list.some(r => r[0] === set.region) ? set.region : '' }
   $('regionNote').textContent = page && !set.home ? 'Here players connect straight to each other, whatever the region.' : !regions.length ? 'No game server answers yet.' : set.region && !regions.some(r => r.id === set.region) ? `Until a server runs there, you play in ${quick().name}.` : ''
 }
-$('toSettings').onclick = () => { show('settings'); $('setName').value = set.name; $('setSound').value = set.sound; $('setLook').value = set.look; $('setInvert').checked = set.invert; $('setHome').value = set.home; listRegions(); find().catch(() => {}) }
+$('toSettings').onclick = () => { show('settings'); $('setName').value = set.name; $('setSound').value = set.sound; $('setLook').value = set.look; $('setInvert').checked = set.invert; $('setHome').value = set.home; $('setSize').value = set.size; $('setLefty').checked = set.lefty; $('setFirst').checked = set.first; $('setShake').checked = set.shake; $('setBuzz').checked = set.buzz; $('buzzes').hidden = !navigator.vibrate; $('setServer').value = set.server; $('setServer').placeholder = `${set.name || 'Wanderer'}’s server`; listRegions(); find().catch(() => {}) }
 $('setName').onchange = e => { set.name = e.target.value.trim().slice(0, 16); keep(); ask({t: 'name', name: set.name}) }
 document.querySelectorAll('.regions').forEach(s => s.onchange = e => { set.region = e.target.value; keep(); listRegions() })
 $('setHome').onchange = e => {   // points the game at a server someone runs themselves; nothing typed goes back to the game's own
@@ -780,6 +810,8 @@ $('setHome').onchange = e => {   // points the game at a server someone runs the
 }
 $('setSound').oninput = e => { set.sound = +e.target.value; keep() }; $('setSound').onchange = () => { wake(); setTimeout(() => sound('clang'), 60) }
 $('setLook').oninput = e => { set.look = +e.target.value; keep() }; $('setInvert').onchange = e => { set.invert = e.target.checked; keep() }
+$('setSize').oninput = e => { set.size = +e.target.value; keep(); fitKeys() }; $('setServer').onchange = e => { set.server = e.target.value.trim(); keep() }
+for (const [id, k] of [['setLefty', 'lefty'], ['setFirst', 'first'], ['setShake', 'shake'], ['setBuzz', 'buzz']]) $(id).onchange = e => { set[k] = e.target.checked; keep(); fitKeys(); rest() }
 document.querySelectorAll('[data-home]').forEach(b => b.onclick = home)
 
 // ---------- Frame ----------
@@ -825,7 +857,7 @@ function tick(now) {
   if (!playing) { if (!fight) { W.showcase(dt, $('kit').hidden ? -1 : shown); draw() } }
   else if (!paused || fight && !fight.done) {   // others do not wait for a pause
     const level = W.measure(real); if (level !== quality) { quality = level; suns[0].castShadow = quality < 3; resize() }
-    const words = readText(W.frame(dt, input.mx, input.my, input.lx, input.ly, input.keys | (steady ? 128 : 0)))
+    const words = readText(W.frame(dt, input.mx, input.my, input.lx, input.ly, input.keys | (steady || !set.shake ? 128 : 0)))
     input.lx = input.ly = 0; input.keys &= 67   // presses last one frame; holds and view stay
     const events = draw(), cleared = new Float32Array(W.memory.buffer, W.outPtr(), 24)[19]
     if (fight) post()

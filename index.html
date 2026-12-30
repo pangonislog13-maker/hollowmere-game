@@ -7,20 +7,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="hollowmere-open" content="https://pangonislog13-maker.github.io/hollowmere-game/">   <!-- where the game runs without a login; a page on claude.ai sends players there to play together -->
 <meta name="hollowmere-server" content="">   <!-- where the hub is, when it is not where this page came from -->
-<link rel="preload" href="game.wasm" as="fetch" crossorigin>   <!-- or it would wait for the drawing library -->
+<script>if (window.WebAssembly) document.write('<link rel="preload" href="game.wasm" as="fetch" crossorigin>')</script>   <!-- or it would wait for the drawing library -->
 <style>
 :root{color-scheme:dark;--parchment:#f2e6c7;--ink:#1f1714;--crimson:#b32121;--serif:"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--ink);color:var(--parchment);font:14px/1.35 system-ui,sans-serif;-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #game{position:fixed;left:0;top:0;transform-origin:0 0;overflow:hidden;touch-action:none}
-canvas{position:absolute;inset:0;display:block}
+canvas{position:absolute;inset:0;display:block}.tv #game{overflow:visible}
 button{font:700 17px/1.1 var(--serif);color:var(--parchment);background:#1f1714bf;border:2px solid #f2e6c759;min-height:44px;padding:4px;border-radius:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 button[aria-pressed=true]{background:var(--parchment);color:var(--ink)}
-#menu{position:absolute;inset:0 0 0 auto;width:max(50%,344px);max-width:100%;padding:10px 20px;background:#1f1714d1;display:flex;flex-direction:column;justify-content:safe center;gap:8px;overflow-y:auto;touch-action:pan-x pan-y}
+#menu{scroll-padding-bottom:72px;position:absolute;inset:0 0 0 auto;width:max(50%,344px);max-width:100%;padding:10px 20px;background:#1f1714d1;display:flex;flex-direction:column;gap:8px;overflow-y:auto;touch-action:pan-x pan-y}
 h1{margin:0;font:700 clamp(28px,min(11cqh,5.4cqw),42px)/1.05 var(--serif)}
 #menu p{margin:0 0 4px;min-height:2.7em}
+#menu>*,#kit>:first-child{margin-top:auto}#menu>*,#kit>:last-child{margin-bottom:auto}   /* in the middle, or from the top when too tall: Safari before 17.6 reads `safe center` as `center`, and what sticks out above cannot be reached */
 #home,#setup{display:flex;flex-direction:column;gap:8px}#home{gap:10px}
 .mode{text-align:left;font-size:22px;padding:8px 16px;min-height:64px}.mode span{display:block;margin-top:4px;font:14px/1.35 system-ui,sans-serif}
 .mode:disabled{color:#cfc3a6;cursor:default}
@@ -69,7 +70,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}#make{background:var(--crimson);border-color:var(--crimson);color:#fff;font-size:21px;min-height:50px}
 #crew div{display:flex;align-items:center;justify-content:space-between;gap:8px}#crew button{padding:4px 14px;font-size:15px}
 #go{position:sticky;bottom:-10px;margin-bottom:-10px;padding-bottom:10px;background:#1f1714;display:grid;grid-template-columns:3fr 4fr 7.5fr;gap:8px}#go button{padding:4px}
-#kit{position:absolute;inset:0 0 0 auto;width:max(50%,344px);max-width:100%;padding:10px 20px;background:#1f1714e6;display:flex;flex-direction:column;justify-content:safe center;gap:8px;overflow-y:auto;touch-action:pan-x pan-y}
+#kit{position:absolute;inset:0 0 0 auto;width:max(50%,344px);max-width:100%;padding:10px 20px;background:#1f1714e6;display:flex;flex-direction:column;gap:8px;overflow-y:auto;touch-action:pan-x pan-y}
 #kit header{display:flex;justify-content:space-between;align-items:center;gap:12px}#kit h2{margin:0;font:700 22px/1.1 var(--serif)}#kit header button{padding:4px 18px}
 #kit p{flex:none;margin:0;min-height:5em;font:14px/1.35 system-ui,sans-serif}#kit p b{font:700 16px/1.2 var(--serif)}
 #slots,#feats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}#slots button,#feats button{font-size:13px;padding:3px}
@@ -89,8 +90,11 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 #result{margin:0;padding:12px;background:var(--ink);text-align:center;white-space:pre-line;font:700 17px/1.35 var(--serif)}
 #pause button{background:var(--ink);font-size:20px;min-height:50px}
 #hint{display:none;bottom:14px}.keys #hint{display:block}.keys.aiming #hint,.keys .stick,.pads .stick{display:none}
-.keys .key::before,.pads .key::before{content:attr(data-cap);position:absolute;top:-7px;left:50%;transform:translateX(-50%);padding:2px 5px;background:var(--parchment);color:var(--ink);font:700 12px/1 system-ui,sans-serif;text-shadow:none;white-space:nowrap}
-.pads :focus{outline:3px solid #fff;outline-offset:2px}
+.led #hint{left:10px;transform:none;width:400px;white-space:normal;text-align:left}.led .lefty #hint{left:auto;right:10px;text-align:right}
+.keys:not(.led) .key::before,.pads .key::before{content:attr(data-cap);position:absolute;top:-7px;left:50%;transform:translateX(-50%);padding:2px 5px;background:var(--parchment);color:var(--ink);font:700 12px/1 system-ui,sans-serif;text-shadow:none;white-space:nowrap}
+#asPad{display:none}.sofa:not(.pads) #asPad{display:block}
+#board{position:absolute;inset:0;padding:10px;background:#1f1714;display:grid;grid-template:auto repeat(5,1fr)/repeat(10,1fr);gap:6px}#board p{grid-column:1/-1;margin:0;font:700 22px/1.4 var(--serif);min-height:1.4em}#board .wide{grid-column:span 3}
+.pads :is(:focus,.at){outline:3px solid #fff;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -115,6 +119,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
   <section id="menu">
     <div id="home"><header><h1>Hollowmere</h1><button id="toSettings">Settings</button></header>
       <p class="note" id="boot" role="status">Loading the game…</p>
+      <p class="note" id="asPad">To play with the controller, hold its Menu button and choose Use game controls.</p>
       <button class="mode" id="campaign" disabled>Campaign<span></span></button>
       <button class="mode" id="arena" disabled>Arena<span></span></button>
       <button class="mode" id="toTogether" disabled>Together<span>Versus or side by side, up to four players</span></button>
@@ -161,10 +166,14 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
   <section id="tree" hidden aria-label="Skills"><header><h2 id="treeTitle"></h2><button id="done">Done</button></header><div id="trees"></div></section>
   <section id="kit" hidden aria-label="Weapon skills"><header><h2 id="kitTitle"></h2><button id="kitDone">Done</button></header><p id="kitText" aria-live="polite"></p><div id="feats"></div></section>
   <section id="shop" hidden aria-label="Merchant"><header><h2>Merchant</h2><span id="coins"></span><button id="shopDone">Done</button></header><div id="champions"></div><p id="wareText" aria-live="polite"></p><div id="wares"></div><button id="trade"></button></section>
+  <section id="board" hidden aria-label="Letters"><p role="status"></p></section>
   <p id="speech" hidden role="status"></p>
   <div id="slots" hidden><p>Tap a skill, then the button to carry it.</p></div>
 </main>
-<script>onerror = () => { document.getElementById('boot').textContent = 'Could not start. Reload the page, or try another browser.' }</script>   <!-- three.js missing or no WebGL: the game's own script stops before it can say so -->
+<script>onerror = () => { const b = document.getElementById('boot'); document.body.append(b); b.style.cssText = 'margin:0;padding:8%;font-size:24px'; b.textContent = 'Could not start. Reload the page, or try another browser. On an Xbox, restart the console.' }   // three.js missing: the game's own script stops before it can say so, and its page has no size yet
+if (!AbortSignal.timeout) AbortSignal.timeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal }   // Safari before 16
+{ const c = document.createElement('canvas'); if (!window.WebAssembly || !c.getContext('webgl2') && !c.getContext('webgl')) document.write('<script src="plain.js"><\/script>') }   // no WebGL, as on the PlayStation 5: a drawer that does without. No WebAssembly either: only that drawer has shapes ready, to make them takes minutes
+</script>
 <script src="three.min.js"></script>
 <script src="fights.js"></script>
 <script src="page.js"></script>
@@ -172,9 +181,12 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 {
 const $ = id => document.getElementById(id), T = window.THREE
 const game = $('game'), pad = $('pad'), steady = matchMedia('(prefers-reduced-motion: reduce)').matches
-const touch = matchMedia('(pointer: coarse)')
+const touch = matchMedia('(pointer: coarse)'), tv = /Xbox|PlayStation/i.test(navigator.userAgent)
+const sofa = /xbox/i.test(navigator.userAgent) || 'gamepadInputEmulation' in navigator   // Edge on an Xbox
+if (sofa) { game.classList.add('sofa'); try { navigator.gamepadInputEmulation = 'gamepad' } catch {} }   // asks for the controller itself instead of a pointer; where Edge does not listen, the player switches
 let W, code                             // the game rules, compiled from the app's own Swift, and their code for a Worker
 let width = 1, height = 1, sideways = false
+let zoom = 1, rimX = 0, rimY = 0          // on a television everything but the land is drawn larger, and inside the edge that some sets cut off
 let ring = 0, held = 0, fresh = false                  // 3 in the arena, whose lands follow the three worlds; waves survived this time, and whether that is a record
 let hero = 0, world = 0, heroes = [], worlds = [], ticket = 0, landIndex = -1
 let playing = false, paused = false, last = 0
@@ -182,7 +194,8 @@ let room = null, fight = null                          // the room we are in wit
 const set = {name: '', region: '', sound: 1, look: 1, invert: false, home: '', size: 1, lefty: false, first: false, shake: true, buzz: true, server: '', closed: false, versus: false}; try { Object.assign(set, JSON.parse(localStorage.getItem('settings'))) } catch {}
 
 // ---------- Drawing: same lights, fog and materials as Stage.swift ----------
-const renderer = new T.WebGLRenderer({antialias: true, powerPreference: 'high-performance'})
+const bare = !!window.Painter, toSun = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(-0.95, -0.7, 0, 'YXZ'))   // `bare`: drawn by plain.js
+const renderer = bare ? new Painter(toSun) : new T.WebGLRenderer({antialias: true, powerPreference: 'high-performance'})
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap
 renderer.domElement.setAttribute('aria-hidden', 'true')
 game.prepend(renderer.domElement)
@@ -198,7 +211,6 @@ scene.fog = new T.Fog(0, 45, 135)
 const glow = new T.MeshBasicMaterial({vertexColors: true}), shine = new T.MeshBasicMaterial({vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false})
 const srgb = (r, g, b) => new T.Color().setRGB(r, g, b, T.SRGBColorSpace)
 // Two half-strength suns, one casting: that makes shadows half dark, as in the app.
-const toSun = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(-0.95, -0.7, 0, 'YXZ'))
 const suns = [0, 1].map(() => { const l = new T.DirectionalLight(srgb(1, 0.94, 0.82), 1.05 * Math.PI / 2); scene.add(l, l.target); return l })
 const sc = suns[0].shadow; suns[0].castShadow = true
 sc.mapSize.set(2048, 2048); sc.normalBias = 0.04; sc.bias = -0.0005; sc.radius = 2
@@ -209,7 +221,7 @@ scene.add(new T.AmbientLight(srgb(0.82, 0.88, 1), 0.30 * Math.PI))   // the rest
 const wind = {value: 0}, light = {sunw: {value: toSun}, sky: {value: new T.Color()}, now: wind}, glsl = {}
 const hero3 = {value: new T.Vector3()}   // the hero as the camera sees it; z 0 turns the melting off
 const dressed = (kind, more = {}) => {
-  const m = new T.MeshLambertMaterial({vertexColors: true, ...more}), grass = kind === 'grass'
+  const m = new T.MeshLambertMaterial({vertexColors: true, ...more}), grass = kind === 'grass'; m.extensions = {derivatives: true}   // WebGL 1 has to ask for them
   m.customProgramCacheKey = () => kind
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, light, {hero: hero3})
@@ -235,12 +247,13 @@ const dressed = (kind, more = {}) => {
   return m
 }
 const lit = dressed('lit'), thin = dressed('thin'), blades = dressed('grass', {side: T.DoubleSide})
-const raw = (vertex, fragment, more) => new T.ShaderMaterial({uniforms: {...light, ...more.uniforms}, vertexShader: vertex, fragmentShader: fragment, transparent: !!more.transparent, depthTest: more.depthTest !== false, depthWrite: false})
+const raw = (vertex, fragment, more) => new T.ShaderMaterial({extensions: {derivatives: true}, uniforms: {...light, ...more.uniforms}, vertexShader: vertex, fragmentShader: fragment, transparent: !!more.transparent, depthTest: more.depthTest !== false, depthWrite: false})
 const hearth = new T.PointLight(srgb(1, 0.55, 0.22), 0, 16, 1.6); scene.add(hearth)   // the nearest lit fire warms what stands by it
 const dome = new T.Mesh()
 dome.renderOrder = -2; dome.frustumCulled = false; scene.add(dome)   // drawn first and behind everything, so fog and distance never hide it
 const motesIn = {size: {value: 0}, fall: {value: 0}, air: {value: new T.Color()}, dimmer: {value: 0}}, air = new T.Mesh(); air.frustumCulled = false; scene.add(air)
 const land = new T.Group(), squares = [], actors = new T.Group(); scene.add(land, actors)
+for (const o of [scene, land, actors]) o.matrixAutoUpdate = false   // these never move; three.js would work out every matrix below them anew, twice a picture
 let wet, blaze, rigs = [], flames = [], lawns = [], arrows = [], shafts, marks = [], shapes = [], sparkGeo
 
 function takeMesh(kind, a = 0, b = 0) {
@@ -273,6 +286,13 @@ function buildSky() {
   for (let i = 0; i < 160; i++) { const m = solid(shaft, i ? glow : shine, false); m.matrixAutoUpdate = false; m.visible = false; m.frustumCulled = false; marks.push(m); scene.add(m) }
   sparkGeo = takeMesh(6)
 }
+const tried = {}   // shapes worked out here for plain.js, by looks
+/// The shapes of a fighter. For plain.js most were worked out beforehand; a bought weapon still is here.
+function body(kind, f, p) {
+  if (!bare) return takeMesh(kind, f, p)
+  const look = W.looks(f), made = renderer.bodies?.get(look); if (!made) return tried[[look, kind, p]] ??= takeMesh(kind, f, p)
+  return Object.assign(new T.BufferGeometry(), {solids: kind === 11 ? made.still : made.parts[p], index: true})
+}
 let foes = ''   // the land, the fires lit and the number of the foes in `rigs`: when these stay the same, so do their shapes
 function buildRigs(count, key) {
   const n = W.foeCount(), kept = (key += ' ' + n) === foes ? rigs.slice(1, 1 + n) : []; foes = n ? key : ''
@@ -282,8 +302,8 @@ function buildRigs(count, key) {
     if (f && kept[f - 1]) { rigs.push(kept[f - 1]); continue }
     const root = new T.Group(), glint = solid(sparkGeo, glow, false), parts = []
     root.add(glint)
-    for (let p = 0; p < W.partCount(f); p++) { const m = solid(takeMesh(1, f, p), f ? thin : lit); m.matrixAutoUpdate = false; root.add(m); parts.push(m) }
-    const still = solid(takeMesh(11, f)); root.add(still)
+    for (let p = 0; p < W.partCount(f); p++) { const m = solid(body(1, f, p), f ? thin : lit); m.matrixAutoUpdate = false; root.add(m); parts.push(m) }
+    const still = solid(body(11, f)); root.add(still)
     actors.add(root); rigs.push({root, glint, parts, still})
   }
 }
@@ -291,12 +311,14 @@ let rising = null   // the land being raised: {index, done}. A tap that wants th
 const raise = index => { if (rising?.index !== index) { const r = rising = {index}; r.done = buildLand(r).finally(() => { if (rising === r) rising = null }) } return rising.done }
 async function buildLand(mine) {
   landIndex = -1; empty(land); flames = []; lawns = []; squares.length = 0
+  if (bare) { const l = readLand(await fetchRules(`plain-land${mine.index}.wasm`)); if (mine !== rising) return; renderer.land = l; renderer.flame = blaze }
   const brazier = takeMesh(2), fire = takeMesh(3)
   for (let i = 0; i < 5; i++) {
     W.ground(i); const p = new Float32Array(W.memory.buffer, W.outPtr(), 3)
     const b = solid(brazier, thin), f = solid(fire, blaze, false)
     b.position.fromArray(p); f.position.set(p[0], p[1] + 1.35, p[2]); f.visible = false; land.add(b, f); flames.push(f)
   }
+  if (bare) { landIndex = mine.index; return }
   land.add(solid(takeMesh(12), wet, false))
   const bed = new T.PlaneGeometry(840, 840).rotateX(-Math.PI / 2).translate(0, -7.05, 0), s = srgb(0.5, 0.44, 0.3)   // the sea floor goes on past the edge of the map
   bed.setAttribute('color', new T.BufferAttribute(new Float32Array(Array(4).fill([s.r, s.g, s.b]).flat()), 3)); bed.setAttribute('stuff', new T.BufferAttribute(new Float32Array(4).fill(9), 1)); land.add(solid(bed, lit, false))
@@ -307,6 +329,7 @@ async function buildLand(mine) {
     const lawn = solid(takeMesh(9, x, z), blades, false); lawn.receiveShadow = true; land.add(lawn); lawns.push(lawn)
     if (performance.now() - t > 12) { await new Promise(r => setTimeout(r)); if (mine !== rising) return; t = performance.now() }
   }
+  for (const o of land.children) if (!flames.includes(o)) { o.updateMatrix(); o.matrixAutoUpdate = false }
   landIndex = mine.index
 }
 
@@ -362,7 +385,7 @@ function draw() {
   const events = []
   for (let i = 0; i < o[23]; i++, at += 11) events.push({kind: o[at], a: o[at + 1], b: o[at + 2], at: [...o.subarray(at + 3, at + 6)], dir: [...o.subarray(at + 6, at + 9)], pan: o[at + 9], gain: o[at + 10]})
   for (const r of rigs) {
-    const detail = o[at++]; r.root.visible = detail > 0; r.still.visible = detail === 1
+    const detail = o[at++]; r.root.visible = r.root.matrixWorldAutoUpdate = detail > 0; r.still.visible = detail === 1
     if (!detail) continue
     r.root.position.set(o[at], o[at + 1], o[at + 2]); r.root.rotation.y = o[at + 3]
     r.glint.visible = o[at + 4] > 0; r.glint.position.set(o[at + 5], o[at + 6], o[at + 7]); r.glint.scale.setScalar(o[at + 8]); at += 9
@@ -438,7 +461,7 @@ function fitKeys() {
 function stick(x, y, kx = x, ky = y) { for (const [id, a, b] of [['base', x, y], ['knob', kx, ky]]) { $(id).style.left = a + 'px'; $(id).style.top = b + 'px' } }
 const rest = () => stick(set.lefty ? width - 92 : 92, height - 88)
 /// Screen point to game point, allowing for the picture being turned on an upright phone.
-const local = e => sideways ? [e.clientY, height - e.clientX] : [e.clientX, e.clientY]
+const local = e => sideways ? [e.clientY, height - e.clientX] : [(e.clientX - rimX) / zoom, (e.clientY - rimY) / zoom]
 function reset() { Object.assign(input, {mx: 0, my: 0, lx: 0, ly: 0, keys: input.keys & 64}); roles.clear(); pressed.clear(); going.clear(); stood = [0, 0]; keys.forEach(k => k.el.classList.remove('down')); rest() }
 function press(from, key) {
   if (pressed.has(from)) return
@@ -454,16 +477,15 @@ pad.addEventListener('pointerdown', e => {
   if (paused || e.target.id === 'leave' || aiming()) return
   if (e.pointerType === 'mouse') { if (e.button) return; grab() }   // where a page may not take the mouse, it drags the view and presses the keys as a finger does
   const [x, y] = local(e), away = set.lefty ? x : width - x   // from the side with the keys
-  // Nearest button within a forgiving radius, so thumbs need not be exact.
-  const [key, gap] = keys.map(k => [k, Math.hypot(k.x - away, height - k.y - y) - k.d / 2]).sort((a, b) => a[1] - b[1])[0]
-  if (gap < 8) {
-    roles.set(e.pointerId, {key, x, y}); press(e.pointerId, key)
+  const [near, gap] = over(x, y), pointed = e.pointerType === 'mouse' && led(), key = pointed && gap >= 8 ? byId.strike : near   // the nearest within a forgiving radius, so thumbs need not be exact
+  if (gap < 8 || pointed) {
+    roles.set(e.pointerId, {key, x, y, pointed}); press(e.pointerId, key)
   } else if (width - away < width * 0.45 && Math.hypot(input.mx, input.my) < 0.3) { roles.set(e.pointerId, {stick: true, x, y}); stick(x, y) }
   else roles.set(e.pointerId, {look: true, x, y})
   try { pad.setPointerCapture(e.pointerId) } catch {}
 })
 pad.addEventListener('pointermove', e => {
-  const r = roles.get(e.pointerId); if (!r) return
+  const r = roles.get(e.pointerId); if (!r || r.pointed) return
   const [x, y] = local(e)
   if (r.stick) {
     const dx = x - r.x, dy = y - r.y, l = Math.max(Math.hypot(dx, dy), 0.001), k = Math.min(l, 52) / l
@@ -488,47 +510,74 @@ let stood = [0, 0]   // where the controller's left stick was when the game last
 const byId = Object.fromEntries(keys.map(k => [k.id, k])), going = new Set()   // `going`: the keys that move and turn, while down
 const binds = {KeyJ: 'strike', KeyK: 'block', Space: 'dodge', KeyF: 'lock', KeyV: 'view', KeyR: 'heal', KeyE: 'gift', Digit1: 'skill0', Digit2: 'skill1', Digit3: 'skill2', Digit4: 'skill3'}   // by place on the keyboard, whatever is printed there
 const ways = {KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0]}, turns = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}
-const clicks = ['strike', 'lock', 'block'], buttons = ['dodge', 'heal', 'strike', 'gift', 'block', 'strike', 'block', 'strike', 'view', , , 'lock', 'skill0', 'skill2', 'skill3', 'skill1']   // in the order of the browsers' standard controller; 9 is the menu
+const clicks = ['strike', 'lock', 'block'], buttons = ['dodge', 'heal', 'strike', 'gift', 'block', 'strike', 'block', 'strike', 'view', , 'view', 'lock', 'skill0', 'skill2', 'skill3', 'skill1']   // in the order of the browsers' standard controller; 9 is the menu
 const caps = {strike: 'Click', block: 'Right click', dodge: 'Space', lock: 'F', view: 'V', heal: 'R', gift: 'E', skill0: '1', skill1: '2', skill2: '3', skill3: '4'}
 /// What is printed on this make of controller.
 const printed = id => {
-  const [a, b, y, lt, rt, view, rs] = /054c|playstation|dualsense|dualshock/i.test(id) ? ['✕', '○', '△', 'L2', 'R2', 'Create', 'R3'] : /057e|nintendo|joy-con/i.test(id) ? ['B', 'A', 'X', 'ZL', 'ZR', '−', 'R'] : ['A', 'B', 'Y', 'LT', 'RT', 'View', 'RS']
+  const [a, b, y, lt, rt, view, rs] = /054c|playstation|dualsense|dualshock/i.test(id) ? ['✕', '○', '△', 'L2', 'R2', 'L3', 'R3'] : /057e|nintendo|joy-con/i.test(id) ? ['B', 'A', 'X', 'ZL', 'ZR', 'L', 'R'] : ['A', 'B', 'Y', 'LT', 'RT', 'LS', 'RS']
   return {strike: rt, block: lt, dodge: a, lock: rs, view, heal: b, gift: y, skill0: '▲', skill1: '▶', skill2: '▼', skill3: '◀'}
 }
 const letGo = () => document.pointerLockElement && document.exitPointerLock()
+// Where only a pointer is to be had, moved by the controller's stick as on the PlayStation, it leads: the hero goes where it points, and a press strikes.
+let lead = null, typed = false   // where it is, and whether someone walks with the keys of a real keyboard
+const led = () => (bare || tv || !pad.requestPointerLock) && !typed && by === 'keys'
 let by = ''   // what the player last used: 'touch', 'keys' for keyboard and mouse, or 'pads'
 function use(how, words = caps) {
   if (by === how) return
   by = how; game.classList.toggle('keys', by === 'keys'); game.classList.toggle('pads', by === 'pads'); for (const k of keys) k.el.dataset.cap = words[k.id]
   if (by !== 'keys') letGo()
+  const l = led(); game.classList.toggle('led', l); $('hint').textContent = !l ? 'Click to aim with the mouse' : sofa ? $('asPad').textContent : 'Point where to walk, press to strike'
 }
-use(touch.matches ? 'touch' : 'keys')
+use(touch.matches && !tv ? 'touch' : 'keys'); document.documentElement.classList.toggle('tv', tv)
 const aiming = () => document.pointerLockElement === pad, fighting = () => playing && !paused
 /// Takes the mouse for aiming. Browsers allow it only after a click, and for a moment after Esc not at all: then the hint stays and the next click does it.
-function grab() { document.activeElement?.blur(); if (by === 'keys' && !aiming()) try { pad.requestPointerLock?.()?.catch?.(() => {}) } catch {} }
+function grab() { document.activeElement?.blur(); if (by === 'keys' && !aiming() && !led()) try { pad.requestPointerLock?.()?.catch?.(() => {}) } catch {} }
+const over = (x, y) => keys.map(k => [k, Math.hypot(k.x - (set.lefty ? x : width - x), height - k.y - y) - k.d / 2]).sort((a, b) => a[1] - b[1])[0]
+function follow(dt) {
+  if (!lead || !led()) return
+  const [x, y] = lead, u = x / width * 2 - 1, v = (height * 0.6 - y) / height, idle = over(x, y)[1] < 8 || $('leave').matches(':hover'), held = new Float32Array(W.memory.buffer, W.outPtr(), 17)[16] > 0
+  const side = idle || Math.abs(u) < 0.14 ? 0 : (u - Math.sign(u) * 0.14) / 0.86, on = idle ? 0 : v > 0.04 ? Math.min(1, v / 0.16) : v < -0.26 ? -1 : 0
+  if (!held) input.lx += side * (1 + Math.abs(side)) * 1.5 * dt * set.look
+  const mx = held ? Math.round(side * 8) / 8 : 0, my = Math.round(on * 8) / 8; if (mx !== input.mx || my !== input.my) { input.mx = mx; input.my = my }
+}
+/// In a menu it draws along what lies past the edge of a list: there may be no other way to scroll.
+function nudge(dt) {
+  for (const id of ['heroes', 'champions', 'wares', 'menu', 'shop', 'kit', 'tree']) {
+    const e = $(id); if (!e.matches(':hover')) continue
+    const r = e.getBoundingClientRect(), way = (at, from, to) => at < from + 14 * zoom ? -1 : at > to - 14 * zoom ? 1 : 0
+    e.scrollBy(way(lead[0] * zoom + rimX, r.left, r.right) * Math.ceil(250 * dt), way(lead[1] * zoom + rimY, r.top, r.bottom) * Math.ceil(250 * dt))
+  }
+}
+document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') lead = local(e) })
 let freed = -1e9   // when the mouse was last let go
 document.addEventListener('pointerlockchange', () => { game.classList.toggle('aiming', aiming()); if (aiming()) { for (const id of roles.keys()) release(id); roles.clear() } else { freed = performance.now(); if (fighting() && by === 'keys') setPaused(true) } })   // Esc lets go of it, and the page may hear nothing else of that key
-document.addEventListener('pointerdown', e => use(e.pointerType === 'mouse' ? 'keys' : 'touch'), true)
+let heard = -1e9   // when a key or click last came: on an Xbox it may be the controller's own, told twice
+document.addEventListener('pointerdown', e => { heard = performance.now(); stay(); use(e.pointerType === 'mouse' ? 'keys' : 'touch') }, true)
+/// On an Xbox the controller's B is also the browser's Back. A spare step in the history takes it, so it never leaves the game.
+const stay = () => { if (sofa && history.state !== 'stay') history.pushState('stay', '') }
+addEventListener('popstate', () => { if (!sofa) return; stay(); if (by !== 'pads') fighting() ? setPaused(true) : back() })   // else poll() has seen the button itself
 document.addEventListener('mousedown', e => { if (fighting() && e.target !== $('leave') && clicks[e.button] && (aiming() || (e.button || e.buttons > 1) && by === 'keys')) { e.preventDefault(); press('mouse' + e.button, byId[clicks[e.button]]) } })
 document.addEventListener('mouseup', e => release('mouse' + e.button))
 document.addEventListener('mousemove', e => { if (!aiming() || !fighting()) return; const cap = v => Math.max(-250, Math.min(250, v)); input.lx += cap(e.movementX) * 0.0024 * set.look; input.ly += cap(e.movementY) * 0.0024 * set.look * (set.invert ? -1 : 1) })   // some browsers report a leap now and then
 const walk = () => { let x = 0, y = 0; for (const c of going) if (ways[c]) { x += ways[c][0]; y += ways[c][1] } const l = Math.hypot(x, y) || 1; input.mx = x / l; input.my = y / l }
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+  if (sofa && controller()?.buttons.some(b => b.pressed)) return e.preventDefault()
+  heard = performance.now()
   const typing = e.target.matches?.('input:not([type=checkbox],[type=range]),select')
   if (e.code === 'Escape') { if (!e.repeat && performance.now() - freed > 300) { use('keys'); fighting() ? setPaused(true) : back() } return }
   if (!fighting()) { if (turns[e.code] && !e.target.matches?.('select') && !(turns[e.code][0] && (typing || e.target.type === 'range'))) { e.preventDefault(); use('keys'); step(...turns[e.code]) } return }
   if (!binds[e.code] && !ways[e.code] && !turns[e.code]) return
-  e.preventDefault(); use('keys'); if (e.repeat) return
+  e.preventDefault(); if (!turns[e.code] && !typed) { typed = true; by = '' } use('keys'); if (e.repeat) return   // `by` anew, as the hint and the names on the keys change with it
   if (binds[e.code]) press(e.code, byId[binds[e.code]]); else { going.add(e.code); if (ways[e.code]) walk() }
 })
 document.addEventListener('keyup', e => { if (fighting() && binds[e.code]) e.preventDefault(); release(e.code); if (going.delete(e.code) && ways[e.code]) walk(); if (e.key === 'Meta') drop() })   // a Mac tells of no key let go while Command is down
-const drop = () => { if (fighting()) reset() }
+const drop = () => { if (fighting()) tv && by === 'pads' ? setPaused(true) : reset() }   // Edge on Xbox stops telling of the controller too
 addEventListener('blur', drop)   // nor does a page hear of keys let go in another window
 
 /// What can be chosen now: only what lies on top.
 function choices() {
-  const top = ['tree', 'kit', 'shop', 'pause', 'menu'].find(id => !$(id).hidden)
+  const top = ['board', 'tree', 'kit', 'shop', 'pause', 'menu'].find(id => !$(id).hidden)
   return [...game.querySelectorAll(`#call button,#slots button,#${top} :is(button,input,select,summary)`)].filter(e => !e.disabled && e.getClientRects().length && !e.matches('details:not([open])>:not(summary),details:not([open])>:not(summary) *'))
 }
 const first = all => ['resume', 'start', 'campaign', 'quick'].map($).find(e => all.includes(e)) ?? all.find(e => e.id !== 'back' && !('home' in e.dataset)) ?? all[0]
@@ -548,24 +597,34 @@ function step(x, y) {
   }
   best?.focus(); best?.scrollIntoView({block: 'nearest', inline: 'nearest'})
 }
+/// Letters to choose one by one, as a page cannot call up a console's own keyboard.
+let box
+function letters(e) {
+  box = e; const board = $('board'), tell = () => board.firstChild.textContent = box.value || box.placeholder
+  const put = c => { box.value = (box.value + (box.autocapitalize === 'none' || box.autocapitalize !== 'characters' && /[a-z]$/i.test(box.value) ? c.toLowerCase() : c)).slice(0, box.maxLength > 0 ? box.maxLength : 99); tell() }
+  if (!board.lastChild.type) { board.append(...[...'1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM.:/'].map(c => make('button', c, () => put(c))), make('button', 'Space', () => put(' ')), make('button', 'Delete', () => { box.value = box.value.slice(0, -1); tell() }), make('button', 'Done', () => { board.hidden = true; box.focus(); box.dispatchEvent(new Event('change')) })); board.lastChild.id = 'typed'; for (const b of [...board.children].slice(-3)) b.className = 'wide' }
+  tell(); board.hidden = false; board.children[11].focus()
+}
 /// Closes what lies on top.
 function back() {
-  const done = {tree: 'done', kit: 'kitDone', shop: 'shopDone'}, top = Object.keys(done).find(id => !$(id).hidden)
+  const done = {board: 'typed', tree: 'done', kit: 'kitDone', shop: 'shopDone'}, top = Object.keys(done).find(id => !$(id).hidden)
   if (top) $(done[top]).click(); else if (playing) { if ($('result').hidden) $('resume').click() } else choices().find(e => e.id === 'back' || 'home' in e.dataset)?.click()
 }
 const settle = () => setTimeout(() => { if (by === 'pads' && !fighting()) { const all = choices(); if (!all.includes(document.activeElement)) first(all)?.focus() } })
 let plugged = false, was = [], polled = 0, onward = 0, lean = ''   // `lean`: which way a menu is being gone through, and when it goes on by itself
 const busy = p => p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > 0.3)
 const controller = () => { try { return [...navigator.getGamepads()].filter(p => p?.connected && p.mapping === 'standard').sort((a, b) => busy(b) - busy(a) || b.timestamp - a.timestamp)[0] } catch {} }   // the one in use, or used last
-function tellPads() { const all = plugged ? [...navigator.getGamepads()].filter(p => p) : []; $('padNote').textContent = controller() ? 'Your controller is connected. Left stick moves, right stick looks, and each button on the screen shows what presses it.' : all.length ? 'This browser does not know the buttons of your controller. Try Chrome or Edge.' : 'To use a controller, connect it and press any of its buttons.' }
-addEventListener('gamepadconnected', () => { plugged = true; if (by === 'pads') by = ''; tellPads() })   // another make may have other names on its buttons
+function tellPads() { const all = plugged ? [...navigator.getGamepads()].filter(p => p) : []; $('padNote').textContent = controller() ? 'Your controller is connected. Left stick moves, right stick looks, and each button on the screen shows what presses it. The menu button pauses, and so does the left stick pressed with the left trigger held.' : !navigator.getGamepads ? 'This browser gives the game only a pointer. The hero walks where it points, a press strikes, and the buttons on the screen do the rest. Hold Block to keep it up.' : all.length ? 'This browser does not know the buttons of your controller. Try Chrome or Edge.' : 'To use a controller, connect it and press any of its buttons.' }
+addEventListener('gamepadconnected', () => { plugged = true; wake(); if (by === 'pads') by = ''; tellPads() })   // another make may have other names on its buttons
 addEventListener('gamepaddisconnected', () => { plugged = [...navigator.getGamepads()].some(p => p); was.forEach((d, i) => release('pad' + i)); was = []; tellPads(); if (by === 'pads' && !controller() && fighting()) setPaused(true) })
 /// Once a frame: arrows that turn the view, and the controller, which browsers do not tell of by themselves.
 function poll(now) {
   const dt = Math.min((now - polled) / 1000, 0.05); polled = now
   const turn = (x, y) => { input.lx += x * 3 * dt * set.look; input.ly += y * 2 * dt * set.look * (set.invert ? -1 : 1) }
-  if (fighting()) for (const c of going) if (turns[c]) turn(...turns[c])
-  const p = plugged && controller(); if (!p) return
+  if (fighting()) { for (const c of going) if (turns[c]) turn(...turns[c]); follow(dt) } else if (lead && led()) nudge(dt)
+  const p = controller(); if (!p) return
+  plugged = true   // some browsers never tell of one that was there before the page
+  const echo = sofa && now - heard < 300
   const down = p.buttons.map(b => b.pressed || b.value > 0.4), stick = (x, y) => { const l = Math.hypot(x, y), k = l < 0.18 ? 0 : Math.min(1, (l - 0.18) / 0.77) / l; return [x * k, y * k] }
   const old = was; was = down; let [mx, my] = stick(p.axes[0], p.axes[1]), [lx, ly] = stick(p.axes[2], p.axes[3])
   if (down.some((d, i) => d && !old[i]) || Math.hypot(mx, my) > 0.4 || Math.hypot(lx, ly) > 0.4) use('pads', printed(p.id))
@@ -574,19 +633,21 @@ function poll(now) {
     if (d === !!old[i]) return
     if (!d) return release('pad' + i)
     if (audio?.state !== 'running') wake()
-    if (i === 9) { if (fighting()) setPaused(true); else if (playing) back(); settle() }
+    stay()
+    if (i === 9 || i === 10 && down[6]) { if (fighting()) setPaused(true); else if (playing) back(); settle() }
     else if (fighting()) { if (buttons[i]) press('pad' + i, byId[buttons[i]]) }
-    else if (i === 0) { const all = choices(), e = document.activeElement; if (all.includes(e)) e.click(); settle() }
+    else if (i === 0) { if (echo) return; const all = choices(), e = document.activeElement; if (all.includes(e)) e.matches('input:not([type=checkbox],[type=range])') ? letters(e) : e.click(); settle() }
     else if (i === 1) { back(); settle() }
   })
   if (fighting()) {
     const rest = !mx && !my && (stood[0] || stood[1]); if (rest || Math.hypot(mx - stood[0], my - stood[1]) > 0.04) { stood = [mx, my]; input.mx = mx; input.my = -my }   // no more often than it matters, as with a thumb
     turn(lx * Math.hypot(lx, ly), ly * Math.hypot(lx, ly)); return
   }
-  stood = [0, 0]
+  stood = [0, 0]; if (by === 'pads' && document.activeElement === document.body) settle()   // what was chosen is gone, or a fight has just stopped
+  const at = document.activeElement; if (!at.classList.contains('at')) { document.querySelector('.at')?.classList.remove('at'); at.classList.add('at') }   // :focus shows nothing while the browser itself has the focus
   const x = down[15] - down[14] || (Math.abs(mx) > 0.5 && Math.abs(mx) > Math.abs(my) ? Math.sign(mx) : 0), y = x ? 0 : down[13] - down[12] || (Math.abs(my) > 0.5 ? Math.sign(my) : 0), to = x + ' ' + y
   if (to !== lean) { lean = to; onward = now + 380 } else if (now > onward) onward = now + 120; else return
-  if (x || y) step(x, y)
+  if ((x || y) && !echo) step(x, y)
 }
 
 // ---------- Menu, heads-up display, saving ----------
@@ -607,11 +668,12 @@ async function load() {
   $('heroText').textContent = shut ? calls(hero) : heroes[hero][1]; $('heroText').hidden = !!room; [...$('worlds').children].forEach(b => b.disabled = !!room && !hosting())
   worldWords(); if (!room) $('worldText').textContent = ring ? `Waves without end, a boss every fifth. The ${heroes[hero][0]} has ${best(hero) ? 'held ' + waves(best(hero)) : 'not fought here yet'}.` : n ? `${n} of 5 fires lit. Remembered: ${worlds[world].slice(2).filter((k, i) => done >> i & 1).join(', ')}.` : worlds[world][1] + '. Five cold fires to light.'
   start.disabled = $('skills').disabled = $('arms').disabled = true; start.textContent = 'Raising the land…'
+  if (bare && rigs.length) { await new Promise(r => setTimeout(r, 50)); if (mine !== ticket) return }   // a bought weapon takes it seconds, so the words come first
   let kept; try { kept = localStorage.getItem(growthKey()) } catch {}; kept ??= grown[hero] ?? ''
   const bytes = new TextEncoder().encode(kept).subarray(0, 4096); new Uint8Array(W.memory.buffer, W.textPtr(), 4096).set(bytes); W.setGrowth(bytes.length)
   readPurse(); motes.length = 0; drift(0); buildRigs(W.load(world + ring, hero, done), `${world + ring} ${done}`); showSkills()
   W.carry(writeText(kit())); deeds()   // skills carried before they had to be learned are known
-  if (landIndex !== world + ring) await raise(world + ring)
+  if (landIndex !== world + ring) try { await raise(world + ring) } catch (e) { console.error(e); if (mine === ticket) start.textContent = 'The land did not load. Choose it again.'; return }
   if (mine !== ticket) return
   warm()
   start.disabled = $('skills').disabled = $('arms').disabled = false; if (room) return crew()
@@ -640,7 +702,8 @@ function home() {
   $('campaign').lastChild.textContent = lit ? `${worlds[world][0]}: ${lit} of 5 fires lit` : 'Light the five cold fires of a forgetful land'
   $('arena').lastChild.textContent = best(top) ? `Best: ${waves(best(top))}, held by the ${heroes[top][0]}` : 'Hold one ring, wave after wave'
   readPurse(); $('merchant').lastChild.textContent = `Weapons for every champion. ${money()} coins`
-  $('campaign').disabled = $('arena').disabled = $('toTogether').disabled = $('merchant').disabled = false; $('boot').hidden = true
+  $('campaign').disabled = $('arena').disabled = $('merchant').disabled = false; if (window.WebAssembly) $('toTogether').disabled = false; else $('toTogether').lastChild.textContent = 'This browser is too slow for fights with others'
+  $('boot').hidden = true
 }
 function choose(r) {
   ring = r; $('mode').textContent = room ? room.name : r ? 'Arena' : 'Campaign'; $('back').textContent = room ? 'Leave' : 'Back'; $('crew').hidden = $('asking').hidden = !room; show('setup'); if (by === 'touch') $('back').focus({preventScroll: true}); else $('heroes').children[hero].focus()   // a second press of the same button must not leave again
@@ -727,9 +790,9 @@ function showShop() {
 /// Puts weapon `n` of a champion on the plinth; -1 is the one in hand.
 function look(h, n) {
   buyer = h; ware = W.look(h, n, learned(h)); showShop(); if (n < 0) $('wares').scrollTop = $('wares').children[ware].offsetTop - $('wares').offsetTop - 49
-  for (const i of [5, 6]) { stall[i].geometry.dispose(); stall[i].geometry = takeMesh(13, i) }
+  if (stall.length) for (const i of [5, 6]) { stall[i].geometry.dispose(); stall[i].geometry = takeMesh(13, i) }
 }
-function stock() { if (!stall.length) for (let i = 0; i < 7; i++) { const m = solid(takeMesh(13, i), goods); m.matrixAutoUpdate = false; m.frustumCulled = false; stall.push(m); booth.add(m) } }
+function stock() { if (!stall.length && !bare) for (let i = 0; i < 7; i++) { const m = solid(takeMesh(13, i), goods); m.matrixAutoUpdate = false; m.frustumCulled = false; stall.push(m); booth.add(m) } }
 $('merchant').onclick = () => {
   stock()
   readPurse(); W.greet(); look(hero, -1); $('shop').hidden = $('speech').hidden = false; $('menu').hidden = true; $('shopDone').focus({preventScroll: true})
@@ -865,7 +928,7 @@ function listFriends() {
 }
 let proving
 /// Which rules these are. Playing that out takes half a second or more, so a Worker does it, and the page itself only where it may not have one.
-function prove() { return proving ??= new Promise(ok => {
+function prove() { return proving ??= window.rulesProof ? Promise.resolve(rulesProof) : new Promise(ok => {
   const done = n => { w?.terminate(); ok(n || W.rules() >>> 0) }; let w
   try {
     w = new Worker(URL.createObjectURL(new Blob([`onmessage = async e => { try {
@@ -932,7 +995,7 @@ function crew() {
   start.textContent = room.lost ? 'Waiting for the others…' : room.fighting ? 'They are fighting. Join the next one' : few ? 'Waiting for a rival' : hosting() ? here.length > 1 ? `Start with ${here.length}` : 'Start alone' : `${host?.name ?? 'Someone'} starts the fight`
 }
 async function meet(g, where) {
-  const turn = ++ticket; falls = 0; ring = 3; world = g.land; hero = g.party[g.seat][0]; $('tree').hidden = $('call').hidden = true; if (!$('kit').hidden) $('kitDone').click()
+  const turn = ++ticket; falls = 0; ring = 3; world = g.land; hero = g.party[g.seat][0]; $('tree').hidden = $('board').hidden = $('call').hidden = true; if (!$('kit').hidden) $('kitDone').click()
   fight = {names: g.names, seat: g.seat, versus: !!g.versus, over: false, done: false}; held = 0
   if (!playing) { $('start').disabled = true; $('start').textContent = 'Raising the land…' }
   if (begun.seed !== g.seed) {
@@ -1015,7 +1078,7 @@ for (const i of document.querySelectorAll('#menu input[type=range]')) {   // bro
 
 // ---------- Frame ----------
 let quality = 0, settled = 12   // picked by Pace.swift: 0 is everything on, 4 the lightest. One that lasts 12 s of play is where the next visit begins, though never at the lightest; see Pace.init
-try { quality = Math.min(3, Math.max(0, localStorage.getItem('picture') | 0)) } catch {}
+try { quality = Math.min(3, Math.max(0, (localStorage.getItem('picture') ?? (bare ? 2 : 0)) | 0)) } catch {}
 suns[0].castShadow = quality < 3
 let still = false   // whether the picture of a paused game has been drawn; nothing in it moves
 renderer.domElement.addEventListener('webglcontextrestored', () => still = false)
@@ -1024,8 +1087,9 @@ function resize() {
   const w = innerWidth, h = innerHeight
   const was = sideways; sideways = touch.matches && h > w   // upright phone: turn the picture, so rotation lock does not matter
   ;[width, height] = sideways ? [h, w] : [w, h]
-  Object.assign(game.style, {width: width + 'px', height: height + 'px', transform: sideways ? `translateX(${w}px) rotate(90deg)` : 'none'})
-  renderer.setPixelRatio(Math.min(devicePixelRatio, [3, 2.5, 2, 1.6, 1.2][quality])); renderer.setSize(width, height)
+  if (tv) { zoom = h / 490; rimX = w / 20; rimY = h / 20; width = w * 0.9 / zoom; height = h * 0.9 / zoom; Object.assign(renderer.domElement.style, {left: -rimX / zoom + 'px', top: -rimY / zoom + 'px'}) }
+  Object.assign(game.style, {width: width + 'px', height: height + 'px', transform: sideways ? `translateX(${w}px) rotate(90deg)` : tv ? `translate(${rimX}px,${rimY}px) scale(${zoom})` : 'none'})
+  renderer.setPixelRatio(zoom * (tv ? Math.min(devicePixelRatio, 1080 / h) * [1, 0.87, 0.75, 0.62, 0.5][quality] : Math.min(devicePixelRatio, [3, 2.5, 2, 1.6, 1.2][quality]))); renderer.setSize(tv ? w / zoom : width, tv ? h / zoom : height)
   camera.aspect = width / height; camera.updateProjectionMatrix(); fitKeys(); if (was !== sideways) reset(); else if (!input.mx && !input.my) rest()   // the thumbs' old points mean nothing on a turned picture
 }
 /// Draws the frame in two parts that meet W.split() metres ahead: the far one only W.lines() high, then the near one over it, sharp.
@@ -1033,17 +1097,22 @@ const far = new T.WebGLRenderTarget(1, 1, {samples: 4, colorSpace: T.SRGBColorSp
 const flat = new T.Scene(), lens = new T.OrthographicCamera(); lens.position.z = 1
 flat.add(new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({map: far.texture, depthTest: false, depthWrite: false})))
 function paint() {
+  if (bare) {
+    const h = hero3.value; camera.near = 0.08; camera.far = 180; camera.updateProjectionMatrix(); renderer.hero = h.z < 0 && {x: h.x, y: h.y, d: -h.z}
+    renderer.feet = rigs.filter(r => r.root.visible).map(({root: {position: p}}) => [p.x, p.y, p.z, 0.42]); return renderer.render(scene, camera)
+  }
   const {width: w, height: h} = renderer.domElement, lines = W.lines(), low = h > lines   // a light picture is this small already
   const part = (near, end) => { camera.near = near; camera.far = end; camera.updateProjectionMatrix(); renderer.render(scene, camera) }
   if (low) far.setSize(Math.round(w * lines / h), lines)
   dust.material.size = low ? 0.07 * lines / h : 0.07; dome.visible = true
   renderer.shadowMap.needsUpdate = true; renderer.setRenderTarget(low ? far : null); renderer.clear(); part(W.split() - 0.15, 180)
   if (low) { renderer.setRenderTarget(null); renderer.clear(); renderer.render(flat, lens) } else renderer.clearDepth()
-  dust.material.size = 0.07; dome.visible = false; part(0.08, W.split())
+  dust.material.size = 0.07; dome.visible = scene.matrixWorldAutoUpdate = false; part(0.08, W.split()); scene.matrixWorldAutoUpdate = true   // nothing has moved since the far part
 }
 let compiled = false   // whether every shader there is has been compiled
 /// Compiles and uploads now what a fight would otherwise stop for when it is first seen: a swing, a spark, a wave of foes, a lighter picture. The next draw() hides it all again.
 function warm() {
+  if (bare) return
   if (!compiled) {   // each twice, as the far picture and the screen take their colours differently
     for (const shade of [false, true]) for (const to of [far, null]) { suns[0].castShadow = shade; renderer.setRenderTarget(to); renderer.compile(scene, camera) }
     renderer.compile(flat, lens); compiled = true
@@ -1059,6 +1128,7 @@ const booth = new T.Scene(), eye = new T.PerspectiveCamera(60, 1, 0.1, 20), good
   booth.add(key, key.target, lamp, new T.AmbientLight(srgb(0.72, 0.78, 1), 0.85))
 }
 function trading(dt) {
+  if (bare) return renderer.render(booth, eye)   // the stall itself is too fine for it
   W.stall(steady ? 0 : dt, width / height, $('shop').offsetLeft / width); const o = new Float32Array(W.memory.buffer, W.outPtr(), 87)
   stall.forEach((m, i) => { const a = o.subarray(i * 12, i * 12 + 12); m.matrix.set(a[0], a[3], a[6], a[9], a[1], a[4], a[7], a[10], a[2], a[5], a[8], a[11], 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true })
   eye.aspect = width / height; eye.updateProjectionMatrix(); eye.position.set(o[84], o[85], o[86]); light.sky.value.copy(srgb(0.62, 0.62, 0.70))
@@ -1080,7 +1150,8 @@ let half = false, soon = 0, tardy = 0   // whether a 120 Hz screen gets every se
 function tick(now) {
   requestAnimationFrame(tick); poll(now)
   if (spare(now, last) && half && playing) return
-  const real = (now - last) / 1000, dt = paced(Math.min(Math.max(real, 0), 0.05)); last = now
+  if (playing && last && now - last > 5000) setPaused(true)   // the machine slept, and not every one tells a page so
+  const real = (now - last) / 1000, dt = paced(Math.min(Math.max(real, 0), bare ? 0.1 : 0.05)); last = now
   if (!$('shop').hidden) return trading(dt)
   if (!playing) { if (!fight) { W.showcase(dt, $('kit').hidden ? -1 : shown); draw() } }
   else if (!paused || fight && !fight.done) {   // others do not wait for a pause
@@ -1116,21 +1187,24 @@ function system() {
   }
   return new Proxy(calls, {get: (t, k) => t[k] || (() => 8)})   // 8: no such file
 }
-/// The compiled rules, asked for three times: a phone's line drops now and then.
-async function fetchRules(left = 2) {
-  try { const r = await fetch('game.wasm'); if (!r.ok) throw Error('game.wasm: ' + r.status); return await r.arrayBuffer() }
-  catch (e) { if (!left) throw e; await new Promise(r => setTimeout(r, 1500)); return fetchRules(left - 1) }
+/// The compiled rules, asked for three times: a phone's line drops now and then. What belongs together never comes from the cache unasked: rules and a saved memory of two builds hang the page.
+async function fetchRules(name = 'game.wasm', left = 2) {
+  try { const r = await fetch(name, {cache: name === 'game.wasm' ? 'default' : 'no-cache'}); if (!r.ok) throw Error(name + ': ' + r.status); return await r.arrayBuffer() }
+  catch (e) { if (!left) throw e; await new Promise(r => setTimeout(r, 1500)); return fetchRules(name, left - 1) }
 }
 async function boot() {
-  const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module
-  W._initialize(); W.drawAt(quality)
+  if (!window.WebAssembly) $('boot').textContent = 'Loading the game… On this browser that is 10 MB, so give it a moment.'
+  if (window.WebAssembly) { const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module }
+  else { const all = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([all])); s.onload = ok; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
+  W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', ...code ? [] : ['memory']].map(n => fetchRules(`plain-${n}.wasm`))); renderer.bodies = readBodies(bodies); if (memory) thaw(W, memory) }   // compiled rules need no help, and it holds what only `spare` rules may use
+  W.drawAt(quality); if (!window.WebAssembly) W.spare()
   const names = readText(W.names()).map(l => l.split('\t')); worlds = names.slice(0, 3); heroes = names.slice(3); places = readText(W.places()).map(l => l.split('\t')); listRegions()
   const fill = (id, list, pick) => list.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l[0]; b.onclick = () => { if (pick(i) !== false) load() }; $(id).append(b) })
   fill('heroes', heroes, i => { if (fight) return false; if (room && !played(i)) { $('worldText').textContent = calls(i); return false } hero = i }); fill('worlds', worlds, i => room ? (tell({t: 'land', land: i}), false) : world = i)
   home(); if (asked) { history.replaceState(null, '', location.pathname); $('toTogether').click() } else if (known()) connect(); buildSky()
   await new Promise(r => setTimeout(r))   // the menu shows, and hears a tap, before the land and its foes are built
   addEventListener('resize', resize); resize(); const ready = load(); requestAnimationFrame(tick); await ready
-  for (const name in recipes) setTimeout(() => { try { mix(name) } catch {} })
+  if (window.AudioContext || window.webkitAudioContext) for (const name in recipes) setTimeout(() => { try { mix(name) } catch {} })
   setTimeout(() => { if (!playing) { stock(); renderer.setRenderTarget(null); renderer.compile(booth, eye) } })   // or the first look at the merchant's stall would wait for them
 }
 resize(); onerror = null   // from here on boot() speaks for itself

@@ -73,7 +73,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 #kit header{display:flex;justify-content:space-between;align-items:center;gap:12px}#kit h2{margin:0;font:700 22px/1.1 var(--serif)}#kit header button{padding:4px 18px}
 #kit p{flex:none;margin:0;min-height:5em;font:14px/1.35 system-ui,sans-serif}#kit p b{font:700 16px/1.2 var(--serif)}
 #slots,#feats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}#slots button,#feats button{font-size:13px;padding:3px}
-#feats .on{border-color:#ffa833}#slots{position:absolute;left:12px;bottom:10px;width:calc(100% - max(50%,344px) - 24px)}#slots p{grid-column:1/-1;margin:0;text-align:center;text-shadow:0 1px 2px #000c}
+#feats .on{border-color:#ffa833}#kit #feats p{grid-column:1/-1;margin:2px 0 0;min-height:0}#kitText{position:sticky;top:-10px;z-index:1;background:#1f1714}.shut{opacity:.55;border-style:dashed}#slots{position:absolute;left:12px;bottom:10px;width:calc(100% - max(50%,344px) - 24px)}#slots p{grid-column:1/-1;margin:0;text-align:center;text-shadow:0 1px 2px #000c}
 #slots button{border-color:#ffa833;border-radius:22px;background:#1f1714e6}@container (max-width:700px){#slots{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #shop{position:absolute;inset:0 0 0 auto;width:max(50%,344px);max-width:100%;padding:10px 20px;background:#1f1714e6;display:flex;flex-direction:column;gap:7px;overflow-y:auto;touch-action:pan-x pan-y}
 #shop header{display:flex;align-items:center;gap:12px}#shop h2{margin:0;flex:1;font:700 22px/1.1 var(--serif)}#shop header button{padding:4px 18px}#coins{font:700 16px/1 var(--serif);color:#ffc163}
@@ -195,7 +195,7 @@ swap('shadowmap_pars_fragment', 'return shadow;', 'vec2 rim = abs(shadowCoord.xy
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1, 0.08, 180)
 camera.rotation.order = 'YXZ'
 scene.fog = new T.Fog(0, 45, 135)
-const glow = new T.MeshBasicMaterial({vertexColors: true})
+const glow = new T.MeshBasicMaterial({vertexColors: true}), shine = new T.MeshBasicMaterial({vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false})
 const srgb = (r, g, b) => new T.Color().setRGB(r, g, b, T.SRGBColorSpace)
 // Two half-strength suns, one casting: that makes shadows half dark, as in the app.
 const toSun = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(-0.95, -0.7, 0, 'YXZ'))
@@ -268,9 +268,9 @@ function buildSky() {
     ${glsl.motes} seen = vec4(side.xy, dim, 0.0); gl_Position = projectionMatrix * viewMatrix * vec4(spot, 1.0); }`,
     `varying vec4 seen; uniform vec3 air, sky; uniform float dimmer; void main() { gl_FragColor = vec4(air * mix(sky, vec3(1.35), dimmer), seen.z * (1.0 - smoothstep(0.35, 0.72, length(seen.xy))));${end}`, {transparent: true, uniforms: motesIn})
   const shaft = takeMesh(5); shafts = [shaft, takeMesh(5, 1), takeMesh(5, 2)]
-  for (let i = 0; i < 16; i++) { const m = solid(shaft); m.matrixAutoUpdate = false; m.visible = false; arrows.push(m); scene.add(m) }
-  for (let i = 0; i < W.effectCount(); i++) shapes.push([takeMesh(7, i), i === W.fire() ? blaze : W.effectGlows(i) ? glow : lit])
-  for (let i = 0; i < 60; i++) { const m = solid(shaft, glow, false); m.matrixAutoUpdate = false; m.visible = false; m.frustumCulled = false; marks.push(m); scene.add(m) }
+  for (let i = 0; i < 32; i++) { const m = solid(shaft); m.matrixAutoUpdate = false; m.visible = false; arrows.push(m); scene.add(m) }
+  for (let i = 0; i < W.effectCount(); i++) shapes.push([takeMesh(7, i), i === W.fire() ? blaze : i >= W.solids() ? shine : W.effectGlows(i) ? glow : lit])
+  for (let i = 0; i < 160; i++) { const m = solid(shaft, i ? glow : shine, false); m.matrixAutoUpdate = false; m.visible = false; m.frustumCulled = false; marks.push(m); scene.add(m) }
   sparkGeo = takeMesh(6)
 }
 let foes = ''   // the land, the fires lit and the number of the foes in `rigs`: when these stay the same, so do their shapes
@@ -602,21 +602,34 @@ const readText = n => new TextDecoder().decode(new Uint8Array(W.memory.buffer, W
 const worldWords = () => { if (room) $('worldText').textContent = room.versus ? 'Everyone for themselves, all equally strong. First to fell five wins.' : 'Foes are tougher the more of you there are. Stand by a fallen friend and they get up.' }
 async function load() {
   const mine = ++ticket, done = ring ? 0 : saved(world), n = done.toString(2).replaceAll('0', '').length, start = $('start')
-  ;[...$('heroes').children].forEach((b, i) => b.setAttribute('aria-pressed', i === hero)); [...$('worlds').children].forEach((b, i) => b.setAttribute('aria-pressed', i === world))
-  $('heroText').textContent = heroes[hero][1]; $('heroText').hidden = !!room; [...$('worlds').children].forEach(b => b.disabled = !!room && !hosting())
+  deeds(); const shut = !played(hero)
+  ;[...$('heroes').children].forEach((b, i) => { b.setAttribute('aria-pressed', i === hero); b.classList.toggle('shut', !played(i)) }); [...$('worlds').children].forEach((b, i) => b.setAttribute('aria-pressed', i === world))
+  $('heroText').textContent = shut ? calls(hero) : heroes[hero][1]; $('heroText').hidden = !!room; [...$('worlds').children].forEach(b => b.disabled = !!room && !hosting())
   worldWords(); if (!room) $('worldText').textContent = ring ? `Waves without end, a boss every fifth. The ${heroes[hero][0]} has ${best(hero) ? 'held ' + waves(best(hero)) : 'not fought here yet'}.` : n ? `${n} of 5 fires lit. Remembered: ${worlds[world].slice(2).filter((k, i) => done >> i & 1).join(', ')}.` : worlds[world][1] + '. Five cold fires to light.'
   start.disabled = $('skills').disabled = $('arms').disabled = true; start.textContent = 'Raising the land…'
   let kept; try { kept = localStorage.getItem(growthKey()) } catch {}; kept ??= grown[hero] ?? ''
   const bytes = new TextEncoder().encode(kept).subarray(0, 4096); new Uint8Array(W.memory.buffer, W.textPtr(), 4096).set(bytes); W.setGrowth(bytes.length)
   readPurse(); motes.length = 0; drift(0); buildRigs(W.load(world + ring, hero, done), `${world + ring} ${done}`); showSkills()
-  let kit = kits[hero]; try { kit ??= localStorage.getItem(kitKey()) } catch {}
-  W.carry(new TextEncoder().encodeInto(kit || '', new Uint8Array(W.memory.buffer, W.textPtr(), 64)).written)
+  W.carry(writeText(kit())); deeds()   // skills carried before they had to be learned are known
   if (landIndex !== world + ring) await raise(world + ring)
   if (mine !== ticket) return
   warm()
   start.disabled = $('skills').disabled = $('arms').disabled = false; if (room) return crew()
-  start.textContent = ring ? 'Enter the ring' : 'Enter the world'
+  start.disabled = shut; start.textContent = shut ? `Light ${asks[hero][0] - asks[hero][1]} more` : ring ? 'Enter the ring' : 'Enter the world'
 }
+/// What the player has done opens heroes and skills. Every copy is joined with the others, so another tab, or fires lit before this was kept, are never lost.
+let asks = []   // for each hero, the fires they ask and those that burn
+function deeds() {
+  try {
+    W.setDeeds(writeText(worlds.reduce((n, w, i) => n | (localStorage.getItem(saveKey(i)) & 31) << 5 * i, 0) + ';' + Math.max(...heroes.map((h, i) => best(i)))))
+    W.setDeeds(writeText(localStorage.getItem('deeds') || ''))
+  } catch {}
+  const [[save], ...all] = readText(W.deeds()).map(l => l.split('\t')); asks = all.map(a => a.map(Number)); try { localStorage.setItem('deeds', save) } catch {}
+}
+const learned = i => { let s; try { s = localStorage.getItem('growth-' + heroes[i][0]) } catch {} return parseInt(s ?? grown[i]) || 0 }
+/// Whether a hero can be played. One who has fought, or was given a weapon, before heroes had to be earned stays.
+function played(i) { let bought; try { bought = localStorage.getItem('purse')?.split(';')[i + 1]?.includes(',') } catch {} return asks[i][0] <= asks[i][1] || learned(i) > 0 || !!bought }
+const calls = i => `The ${heroes[i][0]} comes to you when ${asks[i][0]} ${asks[i][0] === 1 ? 'fire burns' : 'fires burn'}. You have ${asks[i][1]}. Light them in the three lands, or hold five waves for each in the arena.`
 const bestKey = h => 'best-' + heroes[h][0], waves = n => n + (n === 1 ? ' wave' : ' waves')
 function best(h) { try { return +localStorage.getItem(bestKey(h)) || 0 } catch { return 0 } }
 /// The first screen: where each mode stands.
@@ -637,10 +650,9 @@ $('campaign').onclick = () => choose(0); $('arena').onclick = () => choose(3); $
 const growthKey = () => 'growth-' + heroes[hero][0], grown = {}   // `grown`: for browsers that keep nothing
 /// What the hero takes into a shared fight: growth, the weapon in hand, the skills carried.
 function outfit() {
-  let kit = kits[hero]; try { kit ??= localStorage.getItem(kitKey()) } catch {}
-  const [[growth, , purse]] = readText(W.skills()).map(l => l.split('\t')); return [growth, parseInt(purse.split(';')[hero + 1]) || 0, kit || ''].join('|')
+  const [[growth, , purse]] = readText(W.skills()).map(l => l.split('\t')); return [growth, parseInt(purse.split(';')[hero + 1]) || 0, kit()].join('|')
 }
-const arm = () => { if (room && !fight) tell({t: 'hero', hero, save: outfit()}) }
+const arm = () => { if (room && !fight && played(hero)) tell({t: 'hero', hero, save: outfit()}) }
 /// Refreshes the skill trees and saves the hero's progress.
 function showSkills() {
   const [[save, summary, purse], ...rest] = readText(W.skills()).map(l => l.split('\t'))
@@ -648,7 +660,7 @@ function showSkills() {
   // Experience comes first: another tab may have earned more. A fight begins with what was brought to it, so joined again it knows nothing of points spent since, and only its experience counts.
   grown[hero] = fight && parseInt(kept) ? kept.replace(/^\d+/, n => Math.max(n, parseInt(save))) : parseInt(kept) > parseInt(save) ? kept : save
   try { localStorage.setItem(growthKey(), grown[hero]) } catch {}
-  bank(purse); arm()
+  bank(purse); deeds(); arm()
   const spare = (summary.match(/(\d+) to spend/) || [])[1]
   for (const id of ['skills', 'learn']) $(id).textContent = spare ? `Skills (${spare})` : 'Skills'
   $('treeTitle').textContent = `${heroes[hero][0]}, ${summary[0].toLowerCase()}${summary.slice(1)}`
@@ -663,51 +675,58 @@ function showSkills() {
 for (const id of ['skills', 'learn']) $(id).onclick = () => { showSkills(); $('tree').hidden = false }
 $('done').onclick = () => $('tree').hidden = true
 // The skills of the hero's weapon: tap one to see it done, then one of the four buttons to carry it there.
-const kitKey = () => 'skills-' + heroes[hero][0], kits = {}   // `kits`: for browsers that keep nothing
+const kitKey = (online = room) => (online ? 'online-' : 'skills-') + heroes[hero][0], kits = {}   // `kits`: for browsers that keep nothing
+/// What the hero carries here. Fights with others have four of their own, which begin as the usual ones.
+function kit() { let s; for (const k of room ? [kitKey(), kitKey(false)] : [kitKey()]) { s ??= kits[k]; try { s ??= localStorage.getItem(k) } catch {} } return (s || '').slice(0, 64) }
 let shown = 0
 function showKit() {
-  const [save, ...all] = readText(W.feats()).map(l => l.split('\t')), slots = save[0].split(',').map(Number)
-  kits[hero] = save[0]; try { localStorage.setItem(kitKey(), save[0]) } catch {}; arm()
-  if (!$('feats').children.length) for (const [id, n] of [['feats', 16], ['slots', 4]]) for (let i = 0; i < n; i++) {
+  const [save, ...all] = readText(W.feats()).map(l => l.split('\t')), slots = save[0].split(','), own = all.length - 8, row = i => i < 16 ? i : own + i - 16   // sixteen buttons for the hero's own, eight for the online ones
+  kits[kitKey()] = save[0]; try { localStorage.setItem(kitKey(), save[0]) } catch {}; arm()
+  if (!$('feats').children.length) for (const [id, n] of [['feats', 24], ['slots', 4]]) for (let i = 0; i < n; i++) {
+    if (i === 16) $('feats').append(make('p', 'Only for fights with others'))
     const b = document.createElement('button'); $(id).append(b)
-    b.onclick = () => { if (id === 'feats') shown = i; else W.equip(shown, i); showKit() }
+    b.onclick = () => { if (id === 'feats') shown = readText(W.feats())[1 + (i < 16 ? i : i - 16 + readText(W.feats()).length - 9)].split('\t')[0]; else W.equip(shown, i); showKit() }
   }
-  $('kitTitle').textContent = heroes[hero][0] + '’s weapon skills'
-  $('kitText').innerHTML = '<b></b><br><span></span>'; $('kitText').firstChild.textContent = all[shown][0]; $('kitText').lastChild.textContent = `${all[shown][1]} Ready again after ${all[shown][2]} s.`
-  ;[...$('feats').children].forEach((b, i) => { b.hidden = i >= all.length; if (b.hidden) return; b.textContent = all[i][0]; b.setAttribute('aria-pressed', i === shown); b.classList.toggle('on', slots.includes(i)) })
-  $('slots').querySelectorAll('button').forEach((b, i) => { b.textContent = all[slots[i]][0]; b.setAttribute('aria-label', `Button ${i + 1}, now ${all[slots[i]][0]}. Put ${all[shown][0]} here`) })
+  const now = all.find(f => f[0] === String(shown)) ?? all[0]
+  $('kitTitle').textContent = heroes[hero][0] + (room ? '’s skills for online fights' : '’s weapon skills')
+  $('kitText').innerHTML = '<b></b><br><span></span>'; $('kitText').firstChild.textContent = now[1]; $('kitText').lastChild.textContent = `${now[2]}${room?.versus ? now[5] : ''} Ready again after ${now[3]} s.${now[4] && ' ' + now[4]}`
+  $('feats').querySelector('p').hidden = !room
+  $('feats').querySelectorAll('button').forEach((b, i) => { b.hidden = i < 16 ? i >= own : !room; if (b.hidden) return; const f = all[row(i)]; b.textContent = f[1]; b.setAttribute('aria-pressed', f === now); b.classList.toggle('on', slots.includes(f[0])); b.classList.toggle('shut', !!f[4]) })
+  $('slots').querySelectorAll('button').forEach((b, i) => { const f = all.find(f => f[0] === slots[i]); b.textContent = f[1]; b.setAttribute('aria-disabled', !!now[4]); b.setAttribute('aria-label', `Button ${i + 1}, now ${f[1]}. ` + (now[4] ? `${now[1]} is not learned yet` : `Put ${now[1]} here`)) })
+  $('slots').querySelector('p').textContent = now[4] ? 'Not learned yet.' : 'Tap a skill, then the button to carry it.'
 }
 for (const id of ['arms', 'swap']) $(id).onclick = () => { shown = 0; showKit(); $('kit').hidden = $('slots').hidden = false; $('menu').hidden = $('pause').hidden = true }
 $('kitDone').onclick = () => { $('kit').hidden = $('slots').hidden = true; $('menu').hidden = playing; $('pause').hidden = !playing }
 // The merchant: one purse for all champions.
 const writeText = s => new TextEncoder().encodeInto(s, new Uint8Array(W.memory.buffer, W.textPtr(), 16384)).written
+let begun = {}   // the last fight with others: its seed, the deeds it began with and the coins it has paid. Kept, for a page that is loaded anew in the middle of one
 let lost = false, counted = 0   // whether this browser refuses to keep the purse, and the coins this run had when last saved
 function readPurse() { if (!lost) try { const s = localStorage.getItem('purse'); if (s) W.setPurse(writeText(s)) } catch {} }
 function savePurse(s) { try { localStorage.setItem('purse', s) } catch { lost = true } }
 /// Adds what this run has earned to the purse as it is now: another tab may have been shopping.
 function bank(purse) {
-  const coins = parseInt(purse), more = playing ? Math.max(0, coins - counted) : 0; counted = playing ? Math.max(counted, coins) : coins; let s;   // a fight joined again is run through once more, and must not pay twice
-  // shortcut: reloading the page in the middle of a shared fight does pay twice; remember the fight's seed if coins ever matter to others
+  const coins = parseInt(purse), more = playing ? Math.max(0, coins - counted) : 0; counted = playing ? Math.max(counted, coins) : coins; let s   // a fight joined again is run through once more, and must not pay twice
+  if (fight && more) { begun.paid += more; try { localStorage.setItem('fought', JSON.stringify(begun)) } catch {} }
   try { s = localStorage.getItem('purse') } catch {}
   savePurse(/^\d+;/.test(s) ? s.replace(/^\d+/, n => +n + more) : purse)
 }
 const wares = () => readText(W.wares()).map(l => l.split('\t')), money = () => (+wares()[0][1]).toLocaleString('en')
 let ware = 0, buyer = 0
 function showShop() {
-  const [[save, coins, says], ...all] = wares(), [name, words, gain, price, state] = all[ware]
+  const [[save, coins, says], ...all] = wares(), [name, words, gain, price, state, level] = all[ware], young = state === '0' && +level
   savePurse(save)
   $('coins').textContent = (+coins).toLocaleString('en') + ' coins'; $('speech').textContent = says
   if (!$('champions').children.length) heroes.forEach((h, i) => { const b = document.createElement('button'); b.textContent = h[0]; b.onclick = () => look(i, -1); $('champions').append(b) })
   ;[...$('champions').children].forEach((b, i) => b.setAttribute('aria-pressed', i === buyer))
   while ($('wares').children.length < all.length) { const b = document.createElement('button'), n = $('wares').children.length; b.innerHTML = '<span></span><i></i>'; b.onclick = () => look(buyer, n); $('wares').append(b) }
-  ;[...$('wares').children].forEach((b, i) => { b.hidden = i >= all.length; if (b.hidden) return; b.firstChild.textContent = all[i][0]; b.lastChild.textContent = ['', 'Owned', 'In hand'][all[i][4]] || (+all[i][3]).toLocaleString('en'); b.setAttribute('aria-pressed', i === ware); b.classList.toggle('on', all[i][4] === '2') })
+  ;[...$('wares').children].forEach((b, i) => { b.hidden = i >= all.length; if (b.hidden) return; b.firstChild.textContent = all[i][0]; b.lastChild.textContent = ['', 'Owned', 'In hand'][all[i][4]] || +all[i][5] && 'Level ' + all[i][5] || (+all[i][3]).toLocaleString('en'); b.setAttribute('aria-pressed', i === ware); b.classList.toggle('on', all[i][4] === '2') })
   $('wareText').innerHTML = '<b></b><br><span></span><br><span></span>'; [name, words, gain].forEach((t, i) => $('wareText').children[i * 2].textContent = t)
-  $('trade').textContent = state === '2' ? 'In hand' : state === '1' ? `Give it to the ${heroes[buyer][0]}` : +price <= +coins ? `Buy for ${price} coins` : `${price - coins} coins short`
-  $('trade').setAttribute('aria-disabled', state === '2'); $('trade').classList.toggle('short', state === '0' && +price > +coins)   // not `disabled`, which would drop the focus
+  $('trade').textContent = !played(buyer) ? `The ${heroes[buyer][0]} is not with you yet` : state === '2' ? 'In hand' : state === '1' ? `Give it to the ${heroes[buyer][0]}`  : young ? `Asks for level ${level}` : +price <= +coins ? `Buy for ${price} coins` : `${price - coins} coins short`
+  $('trade').setAttribute('aria-disabled', state === '2' || !played(buyer)); $('trade').classList.toggle('short', state === '0' && (young || +price > +coins))   // not `disabled`, which would drop the focus
 }
 /// Puts weapon `n` of a champion on the plinth; -1 is the one in hand.
 function look(h, n) {
-  buyer = h; ware = W.look(h, n); showShop(); if (n < 0) $('wares').scrollTop = $('wares').children[ware].offsetTop - $('wares').offsetTop - 49
+  buyer = h; ware = W.look(h, n, learned(h)); showShop(); if (n < 0) $('wares').scrollTop = $('wares').children[ware].offsetTop - $('wares').offsetTop - 49
   for (const i of [5, 6]) { stall[i].geometry.dispose(); stall[i].geometry = takeMesh(13, i) }
 }
 function stock() { if (!stall.length) for (let i = 0; i < 7; i++) { const m = solid(takeMesh(13, i), goods); m.matrixAutoUpdate = false; m.frustumCulled = false; stall.push(m); booth.add(m) } }
@@ -722,11 +741,11 @@ function begin() {
   held = 0; fresh = false; half = !!fight; soon = tardy = 0; input.keys = set.first ? 64 : 0; wake(); sound('horn', 0.7); hush(); if (!fight?.versus) announce(ring ? 'The ring gives back whoever fell in it.\nHold it as long as you can.' : 'Five fires kept this land’s names.\nLight them again.')
   grab()
 }
-function setPaused(on) { if (!playing || paused && !$('result').hidden) return; paused = on; if (on) letGo(); $('pause').hidden = !on || !$('kit').hidden; $('learn').hidden = $('swap').hidden = !!room; $('quit').textContent = room ? 'Leave the server' : 'Main menu'; reset(); if (!on) { wake(); grab() } }
+function setPaused(on) { if (!playing || paused && !$('result').hidden) return; paused = on; if (on) { letGo(); deeds() } $('pause').hidden = !on || !$('kit').hidden; $('learn').hidden = $('swap').hidden = !!room; $('quit').textContent = room ? 'Leave the server' : 'Main menu'; reset(); if (!on) { wake(); grab() } }
 for (const t of ['pointerup', 'touchend', 'click']) document.addEventListener(t, e => e.isTrusted && audio?.state !== 'running' && wake(), true)   // a call or Siri stops the sound too, and #pad gives no clicks
 $('start').onclick = () => room ? tell({t: 'start'}) : begin(); $('leave').onpointerup = $('leave').onclick = () => setPaused(true); $('resume').onclick = () => { if ($('result').hidden) return setPaused(false); if (room) return lobby(); finish(''); W.again(); setPaused(false); begin() }
 /// The end of a run in the ring; no words put the plain pause box back.
-function finish(words) { if (words) { setPaused(true); $('banner').style.opacity = 0 } $('result').hidden = !words; $('result').textContent = words; $('resume').textContent = words ? room ? 'Back to the server' : 'Fight again' : 'Resume' }
+function finish(words) { deeds(); if (words) { setPaused(true); $('banner').style.opacity = 0 } $('result').hidden = !words; $('result').textContent = words; $('resume').textContent = words ? room ? 'Back to the server' : 'Fight again' : 'Resume' }
 $('quit').onclick = () => { if (room) return leave(); toMenu(); home(); load() }
 function toMenu() { playing = paused = false; letGo(); fight = null; finish(''); $('pause').hidden = pad.hidden = true; $('menu').hidden = false; for (const id of ['shop', 'speech', 'tree', 'kit', 'slots']) $(id).hidden = true; $('mates').replaceChildren() }
 document.addEventListener('visibilitychange', () => {
@@ -753,8 +772,8 @@ function react(e, cleared) {
     case 7: play('roar', 0.8); break
     case 8: play('drink', 0.7); break
     case 14: showSkills(); if (e.a) play('parry', 0.6); break
-    case 9: try { localStorage.setItem(saveKey(world), cleared) } catch {} play('horn'); break
-    case 15: held = e.a; if (!room && held > best(hero)) { fresh = true; try { localStorage.setItem(bestKey(hero), held) } catch {} } play('horn'); break
+    case 9: try { localStorage.setItem(saveKey(world), cleared) } catch {} deeds(); play('horn'); break
+    case 15: held = e.a; if (!room && held > best(hero)) { fresh = true; try { localStorage.setItem(bestKey(hero), held) } catch {} } deeds(); play('horn'); break
     case 13: play('heavyHit'); burst([e.at[0], e.at[1] + 0.2, e.at[2]], e.dir, earth, 45); break
   }
 }
@@ -858,6 +877,7 @@ function prove() { return proving ??= new Promise(ok => {
 const pass = () => new Promise((r, no) => { passes.push(r); if (!ask({t: 'pass'}) && hub?.readyState !== 1) { passes.pop(); no(Error('The line is down.')) } setTimeout(() => { passes = passes.filter(p => p !== r); no(Error('No answer from the server.')) }, 8000) })
 /// Goes into a room, or makes one in the chosen region when there is no code. A code begins with its region, so anyone can go anywhere. `wait`: for a host who may still be in the app the invitation was sent with.
 async function join(code, wish, wait) {
+  if (!played(hero)) hero = 0
   const turn = ++joining, back = !!code && code === room?.room
   const where = code ? regions.find(r => r.id === code.split('-')[0]) : mine()
   if (!where) return note('No region has a code like that.')
@@ -870,7 +890,7 @@ async function join(code, wish, wait) {
   l.onmessage = e => {
     if (typeof e.data !== 'string') { const b = new Uint8Array(e.data); if (fight && !fight.done) { new Uint8Array(W.memory.buffer, W.textPtr(), 16384).set(b); W.hear(b.length) } return }
     const m = JSON.parse(e.data)
-    if (m.t === 'no') { note(m.why); room = null; if (playing) toMenu(); show('together'); servers(); ask({t: 'at', room: null}); l.close() }
+    if (m.t === 'no') { note(m.why); toMenu(); room = null; show('together'); servers(); ask({t: 'at', room: null}); l.close() }
     if (m.t === 'room') { const first = !in_; in_ = true; const moved = m.land !== world || ring !== 3; room = m; falls = 0; note(''); if (first) ask({t: 'at', room: m.room}); if (!fight && !playing) { world = m.land; if (first) choose(3); else if (moved) load(); worldWords() } crew() }
     if (m.t === 'go') meet(m, where)
     if (m.t === 'end' && fight && !fight.done) { fight.done = m; if (playing) tellEnd() }
@@ -915,6 +935,12 @@ async function meet(g, where) {
   const turn = ++ticket; falls = 0; ring = 3; world = g.land; hero = g.party[g.seat][0]; $('tree').hidden = $('call').hidden = true; if (!$('kit').hidden) $('kitDone').click()
   fight = {names: g.names, seat: g.seat, versus: !!g.versus, over: false, done: false}; held = 0
   if (!playing) { $('start').disabled = true; $('start').textContent = 'Raising the land…' }
+  if (begun.seed !== g.seed) {
+    deeds(); let was; try { was = JSON.parse(localStorage.getItem('fought')) } catch {}
+    if (was?.seed === g.seed && typeof was.deeds === 'string') { begun = was; begun.paid = +was.paid || 0; counted += begun.paid }
+    else { begun = {seed: g.seed, deeds: readText(W.deeds())[0].split('\t')[0], paid: 0}; try { localStorage.setItem('fought', JSON.stringify(begun)) } catch {} }
+  }
+  W.setBrought(writeText(begun.deeds))
   const text = new TextEncoder().encode(g.party.map(p => p.join('\t')).join('\n')); new Uint8Array(W.memory.buffer, W.textPtr(), 16384).set(text)
   motes.length = 0; buildRigs(W.meet(3 + g.land, text.length, g.seat, g.seed, Math.round((Number.isFinite(where.ping) ? where.ping : 150) * 1.2 / 16.7) + 3, g.versus ? 1 : 0), `${3 + g.land} 0`)
   if (landIndex !== world + ring) await raise(world + ring)
@@ -1100,7 +1126,7 @@ async function boot() {
   W._initialize(); W.drawAt(quality)
   const names = readText(W.names()).map(l => l.split('\t')); worlds = names.slice(0, 3); heroes = names.slice(3); places = readText(W.places()).map(l => l.split('\t')); listRegions()
   const fill = (id, list, pick) => list.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l[0]; b.onclick = () => { if (pick(i) !== false) load() }; $(id).append(b) })
-  fill('heroes', heroes, i => fight ? false : hero = i); fill('worlds', worlds, i => room ? (tell({t: 'land', land: i}), false) : world = i)
+  fill('heroes', heroes, i => { if (fight) return false; if (room && !played(i)) { $('worldText').textContent = calls(i); return false } hero = i }); fill('worlds', worlds, i => room ? (tell({t: 'land', land: i}), false) : world = i)
   home(); if (asked) { history.replaceState(null, '', location.pathname); $('toTogether').click() } else if (known()) connect(); buildSky()
   await new Promise(r => setTimeout(r))   // the menu shows, and hears a tap, before the land and its foes are built
   addEventListener('resize', resize); resize(); const ready = load(); requestAnimationFrame(tick); await ready

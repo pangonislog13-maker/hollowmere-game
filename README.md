@@ -1,6 +1,6 @@
 # Hollowmere
 
-A 3D medieval action game for the browser, made for a phone held sideways. Play alone, or with up to three friends.
+A 3D medieval action game for the browser, on a phone held sideways or on a computer with keyboard and mouse, and with a controller on either. Play alone, or with up to three friends.
 
 **Play:** https://pangonislog13-maker.github.io/hollowmere-game/
 

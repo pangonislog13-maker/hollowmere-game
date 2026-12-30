@@ -95,6 +95,9 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 #asPad{display:none}.sofa:not(.pads) #asPad{display:block}
 #board{position:absolute;inset:0;padding:10px;background:#1f1714;display:grid;grid-template:auto repeat(5,1fr)/repeat(10,1fr);gap:6px}#board p{grid-column:1/-1;margin:0;font:700 22px/1.4 var(--serif);min-height:1.4em}#board .wide{grid-column:span 3}
 .pads :is(:focus,.at){outline:3px solid #fff;outline-offset:2px}
+/* The PlayStation 5 has letters of its own, wider than most */
+.ps5 h1{font-size:32px}.ps5 :is(#heroes,#champions){grid-auto-columns:minmax(max-content,1fr)}.ps5 :is(#heroes,#champions) button{padding:4px 7px}.ps5 #worlds{grid-template-columns:repeat(3,auto)}.ps5 #worlds button{font-size:15px}
+.ps5 :is(#slots,#feats) button{font-size:12px;padding:3px 0;overflow-wrap:anywhere}.ps5 .skill b span+span{flex:none}.ps5 .key{padding:0 4px}.ps5 #hint{bottom:auto;top:90px}
 </style>
 </head>
 <body>
@@ -134,6 +137,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
       <form class="pair" id="befriend"><input id="friendCode" placeholder="A friend’s code" aria-label="A friend’s code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false"><button>Add</button></form>
       <ul class="list" id="friends"></ul></details></div></div>
     <div id="settings" hidden><header><h1>Settings</h1><button data-home>Back</button></header>
+      <p class="note" id="engine"></p>
       <label class="set">Name<input id="setName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Wanderer"></label>
       <h2>Controls</h2>
       <label class="set">Look speed<input id="setLook" type="range" min="0.4" max="2.5" step="0.1"></label>
@@ -172,7 +176,9 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 </main>
 <script>/// What went wrong, for a photo of the screen: a console shows its owner nothing else.
 const wrong = e => ` ${e?.message || e} · ${String(e?.stack || '').split('\n').slice(0, 3).join(' ').replace(/https?:\S*\//g, '')} · ${navigator.userAgent}`
-onerror = (text, file, line, column, e) => { const b = document.getElementById('boot'); document.body.append(b); b.style.cssText = 'margin:0;padding:8%;font-size:24px'; b.textContent = (ps5 ? 'Could not start. Press triangle to reload the page.' : 'Could not start. Reload the page, or try another browser. On an Xbox, restart the console.') + ` ${String(file).split('/').pop()}:${line}:${column}` + wrong(e || text) }   // three.js missing: the game's own script stops before it can say so, and its page has no size yet
+onerror = (text, file, line, column, e) => { const b = document.getElementById('boot'); if (ps5 && b.parentNode === document.body) return; document.body.append(b); b.style.cssText = 'margin:0;padding:8%;font-size:24px'; b.textContent = (ps5 ? 'Could not start. Press triangle to reload the page.' : 'Could not start. Reload the page, or try another browser. On an Xbox, restart the console.') + ` ${String(file).split('/').pop()}:${line}:${column}` + wrong(e || text) }   // three.js missing: the game's own script stops before it can say so, and its page has no size yet. The first fault brings on the others
+/// The same while a PlayStation 5 plays: a strip at the top of the screen, clear of the buttons, for as long as it goes on and a while longer.
+const amiss = (text, file, line, column, e) => { const b = document.getElementById('amiss') || document.body.appendChild(Object.assign(document.createElement('p'), {id: 'amiss'})); b.style.cssText = 'position:fixed;left:5%;right:5%;top:5%;margin:0;padding:12px;font-size:24px;background:#1f1714d9;pointer-events:none'; b.textContent = `Something went wrong. If the game stands still, press triangle to reload the page. ${String(file).split('/').pop()}:${line}:${column}` + wrong(e || text); clearTimeout(b.gone); b.gone = setTimeout(() => b.remove(), 20000) }
 if (!AbortSignal.timeout) AbortSignal.timeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal }   // Safari before 16
 if (ps5) document.write('<script src="plain.js"><\/script>')   // its own engine, whatever its browser says of WebGL and WebAssembly; nobody else gets it
 </script>
@@ -313,8 +319,8 @@ let rising = null   // the land being raised: {index, done}. A tap that wants th
 const raise = index => { if (rising?.index !== index) { const r = rising = {index}; r.done = buildLand(r).finally(() => { if (rising === r) rising = null }) } return rising.done }
 async function buildLand(mine) {
   landIndex = -1; empty(land); flames = []; lawns = []; squares.length = 0
-  if (bare) { const l = await fetchRules(`plain-land${mine.index}.wasm`); if (mine !== rising) return; renderer.raise(l); renderer.flame = blaze }
-  const brazier = takeMesh(2), fire = takeMesh(3)
+  if (bare) { const l = await fetchRules(`plain-land${mine.index}.wasm`); if (mine !== rising) return; renderer.raise(l, mine.index); renderer.flame = blaze }
+  const brazier = bare ? tried.brazier ??= takeMesh(2) : takeMesh(2), fire = takeMesh(3)
   for (let i = 0; i < 5; i++) {
     W.ground(i); const p = new Float32Array(W.memory.buffer, W.outPtr(), 3)
     const b = solid(brazier, thin), f = solid(fire, blaze, false)
@@ -406,7 +412,7 @@ function draw() {
 
 // ---------- Sound: the recipes from Sound.swift ----------
 let audio; const clips = {}
-const recipes = (() => {
+const cook = () => {
   const {sin, exp, min, PI} = Math, tone = (f, t) => sin(2 * PI * f * t)
   return {   // seconds, then sample from time t, progress u, noise z and low-pass f
     swing: [0.28, (t, u, z, f) => f(0.12 + 0.25 * sin(u * PI)) * sin(u * PI) * 0.7],
@@ -423,23 +429,45 @@ const recipes = (() => {
     horn: [1.8, (t, u) => { const f = t < 0.45 ? 220 : 330; return (tone(f, t) + tone(f * 2, t) * 0.5 + tone(f * 3, t) * 0.3) * sin(min(u * 1.02, 1) * PI) * 0.28 }],
     drink: [0.5, (t, u) => tone(380 + 260 * u + 60 * sin(t * 44), t) * sin(u * PI) * 0.3],
   }
-})()
+}, recipes = cook()
+function fill(d, f, loud = 1) {
+  const n = d.length; let low = 0, z = 0; const filter = k => low += (z - low) * k
+  for (let i = 0; i < n; i++) { z = Math.random() * 2 - 1; d[i] = loud * Math.max(-1, Math.min(1, f(i / 44100, i / n, z, filter))) }
+}
 /// Works out one sound. Done ahead of the first tap where a buffer can be made without a context.
 function mix(name) {
   if (clips[name]) return
-  const [secs, f] = recipes[name], n = Math.floor(secs * 44100), b = audio ? audio.createBuffer(1, n, 44100) : new AudioBuffer({length: n, sampleRate: 44100}), d = b.getChannelData(0)
-  let low = 0, z = 0; const filter = k => low += (z - low) * k
-  for (let i = 0; i < n; i++) { z = Math.random() * 2 - 1; d[i] = Math.max(-1, Math.min(1, f(i / 44100, i / n, z, filter))) }
-  clips[name] = b
+  const [secs, f] = recipes[name], n = Math.floor(secs * 44100), b = audio ? audio.createBuffer(1, n, 44100) : new AudioBuffer({length: n, sampleRate: 44100})
+  fill(b.getChannelData(0), f); clips[name] = b
+}
+// Without AudioContext, as on the PlayStation: the same sounds as WAV files, worked out on a core of their own and played by <audio>. `locked`: those no press has allowed yet.
+const reels = {}, ends = [0, 0, 0, 0, 0, 0]; let locked = []
+function tapes() {
+  const work = () => { for (const name in recipes) {
+    const n = Math.floor(recipes[name][0] * 44100), b = new ArrayBuffer(44 + n * 2)
+    new Int32Array(b, 0, 11).set([0x46464952, 36 + n * 2, 0x45564157, 0x20746d66, 16, 0x10001, 44100, 88200, 0x100002, 0x61746164, n * 2]); fill(new Int16Array(b, 44), recipes[name][1], 32767); postMessage([name, b], [b])
+  } }
+  const w = new Worker(URL.createObjectURL(new Blob([`const recipes = (${cook})(); ${fill}; (${work})(); close()`], {type: 'text/javascript'})))
+  w.onmessage = ({data: [name, b]}) => { reels[name] = []; reels[name].url = URL.createObjectURL(new Blob([b], {type: 'audio/wav'})); reel(name) }
+}
+function reel(name) { const a = new Audio(reels[name].url); a.preload = 'auto'; a.volume = 0; a.preservesPitch = a.webkitPreservesPitch = false; a.till = 0; reels[name].push(a); locked.push(a); return a }
+/// At most six at once and three of a kind; the last three places are kept for what is near.
+function spin(name, volume, rate) {
+  const all = reels[name], now = performance.now(), v = ends.findIndex((t, i) => t < now && (i < 3 || volume > 0.25)); if (!all || v < 0 || volume < 0.02) return
+  const a = all.find(a => a.till < now) || all.length < 3 && reel(name); if (!a) return
+  a.volume = Math.min(1, volume); if (a.playbackRate !== rate) a.playbackRate = rate
+  ends[v] = a.till = now + recipes[name][0] / rate * 1000 + 100; a.play()?.catch(() => {})
 }
 function wake() {   // browsers allow sound only after a tap
   try {
+    const shy = locked; locked = []; for (const a of shy) if (a.paused) { a.play()?.catch(e => e.name === 'NotAllowedError' && locked.push(a)); a.pause() }
     if (!audio) { audio = new (window.AudioContext || window.webkitAudioContext)(); for (const name in recipes) mix(name) }
     audio.resume().catch(() => {})
   } catch { audio = null }   // the game plays on in silence
 }
 function sound(name, volume = 1, pan = 0, rate = 1) {
-  if (!audio || audio.state !== 'running') return
+  if (!audio) { try { spin(name, volume * set.sound, rate) } catch {} return }
+  if (audio.state !== 'running') return
   const s = audio.createBufferSource(), g = audio.createGain()
   s.buffer = clips[name]; s.playbackRate.value = rate; g.gain.value = volume * set.sound; const side = audio.createStereoPanner(); side.pan.value = pan; s.connect(g).connect(side).connect(audio.destination); s.start()
 }
@@ -458,7 +486,16 @@ const keys = [   // name, distance from right, distance from bottom, size, bits 
 /// On a narrow picture the keys shrink, or the outer ones would lie over the hero.
 function fitKeys() {
   const s = Math.min(1, width / 667) * set.size, [side, free] = set.lefty ? ['left', 'right'] : ['right', 'left']; pad.classList.toggle('lefty', set.lefty)
-  for (const k of keys) { const [x, y, d] = [k.x, k.y, k.d] = k.full.map(n => n * s); Object.assign(k.el.style, {[side]: x - d / 2 + 'px', [free]: 'auto', bottom: y - d / 2 + 'px', width: d + 'px', height: d + 'px', transform: 'none'}) }
+  for (const k of keys) { const [x, y, d] = [k.x, k.y, k.d] = bare && k.id.startsWith('skill') ? [width - (54 + k.id[5] % 2 * 92) * s, (k.id[5] < 2 ? 138 : 46) * s, 84 * s] : k.full.map(n => n * s); Object.assign(k.el.style, {[side]: x - d / 2 + 'px', [free]: 'auto', bottom: y - d / 2 + 'px', width: d + 'px', height: d + 'px', transform: 'none'}); if (bare) snug(k.el) }
+}
+/// Letters as large as their round key holds, for a console whose own are of unknown width. The lines break where the page breaks them.
+const ruler = bare && document.createElement('canvas').getContext('2d')
+function snug(e) {
+  const d = parseFloat(e.style.width) - 12, wide = t => ruler.measureText(t).width / 10; ruler.font = '700 10px ' + getComputedStyle(e).fontFamily
+  for (let s = e.id === 'strike' ? 18 : 14; ; s -= 0.5) {
+    const lines = []; for (const part of e.textContent.split('\n')) { let l = ''; for (const w of part.split(' ')) if (l && wide(l + ' ' + w) * s > d) { lines.push(l); l = w } else l += (l && ' ') + w; lines.push(l) }
+    if (s < 7 || lines.every((l, i) => Math.hypot(wide(l), Math.abs(i * 2 + 1 - lines.length) + 0.7) * s <= d + 1)) return e.style.fontSize = s + 'px'
+  }
 }
 function stick(x, y, kx = x, ky = y) { for (const [id, a, b] of [['base', x, y], ['knob', kx, ky]]) { $(id).style.left = a + 'px'; $(id).style.top = b + 'px' } }
 const rest = () => stick(set.lefty ? width - 92 : 92, height - 88)
@@ -530,7 +567,7 @@ function use(how, words = caps) {
   if (by !== 'keys') letGo()
   const l = led(); game.classList.toggle('led', l); $('hint').textContent = !l ? 'Click to aim with the mouse' : sofa ? $('asPad').textContent : 'Point where to walk, press to strike'
 }
-use(touch.matches && !tv ? 'touch' : 'keys'); document.documentElement.classList.toggle('tv', tv)
+use(touch.matches && !tv ? 'touch' : 'keys'); document.documentElement.classList.toggle('tv', tv); document.documentElement.classList.toggle('ps5', ps5)
 const aiming = () => document.pointerLockElement === pad, fighting = () => playing && !paused
 /// Takes the mouse for aiming. Browsers allow it only after a click, and for a moment after Esc not at all: then the hint stays and the next click does it.
 function grab() { document.activeElement?.blur(); if (by === 'keys' && !aiming() && !led()) try { pad.requestPointerLock?.()?.catch?.(() => {}) } catch {} }
@@ -546,18 +583,20 @@ function follow(dt) {
 function nudge(dt) {
   for (const id of ['heroes', 'champions', 'wares', 'menu', 'shop', 'kit', 'tree']) {
     const e = $(id); if (!e.matches(':hover')) continue
-    const r = e.getBoundingClientRect(), way = (at, from, to) => at < from + 14 * zoom ? -1 : at > to - 14 * zoom ? 1 : 0
-    e.scrollBy(way(lead[0] * zoom + rimX, r.left, r.right) * Math.ceil(250 * dt), way(lead[1] * zoom + rimY, r.top, r.bottom) * Math.ceil(250 * dt))
+    const r = e.getBoundingClientRect(), by = Math.ceil((bare ? 400 : 250) * dt), way = (at, from, to) => at < from + 14 * zoom ? -by : at > to - 14 * zoom ? by : 0
+    e.scrollBy(way(lead[0] * zoom + rimX, r.left, r.right), way(lead[1] * zoom + rimY, r.top, r.bottom))
   }
 }
-document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') lead = local(e) })
+let lay = ''   // where it was last told of: Safari tells again when the page under a resting pointer changes
+document.addEventListener('pointermove', e => { const at = e.clientX + ' ' + e.clientY; if (e.pointerType === 'mouse' && (at !== lay || !bare)) { lay = at; lead = local(e) } })
+if (bare) document.addEventListener('click', () => { if (!fighting()) lead = null }, true)   // what a press opens must not run away under it, nor the hero from a resting pointer
 let freed = -1e9   // when the mouse was last let go
 document.addEventListener('pointerlockchange', () => { game.classList.toggle('aiming', aiming()); if (aiming()) { for (const id of roles.keys()) release(id); roles.clear() } else { freed = performance.now(); if (fighting() && by === 'keys') setPaused(true) } })   // Esc lets go of it, and the page may hear nothing else of that key
 let heard = -1e9   // when a key or click last came: on an Xbox it may be the controller's own, told twice
 document.addEventListener('pointerdown', e => { heard = performance.now(); stay(); use(e.pointerType === 'mouse' ? 'keys' : 'touch') }, true)
-/// On an Xbox the controller's B is also the browser's Back. A spare step in the history takes it, so it never leaves the game.
-const stay = () => { if (sofa && history.state !== 'stay') history.pushState('stay', '') }
-addEventListener('popstate', () => { if (!sofa) return; stay(); if (by !== 'pads') fighting() ? setPaused(true) : back() })   // else poll() has seen the button itself
+/// On an Xbox the controller's B is also the browser's Back, as circle is on a PlayStation. A spare step in the history takes it, so it never leaves the game; there only the second in a row does.
+const stay = () => { if ((sofa || bare) && history.state !== 'stay') history.pushState('stay', '') }
+addEventListener('popstate', () => { if (!sofa && !bare) return; if (sofa) stay(); if (by !== 'pads') fighting() ? setPaused(true) : back() })   // else poll() has seen the button itself
 document.addEventListener('mousedown', e => { if (fighting() && e.target !== $('leave') && clicks[e.button] && (aiming() || (e.button || e.buttons > 1) && by === 'keys')) { e.preventDefault(); press('mouse' + e.button, byId[clicks[e.button]]) } })
 document.addEventListener('mouseup', e => release('mouse' + e.button))
 document.addEventListener('mousemove', e => { if (!aiming() || !fighting()) return; const cap = v => Math.max(-250, Math.min(250, v)); input.lx += cap(e.movementX) * 0.0024 * set.look; input.ly += cap(e.movementY) * 0.0024 * set.look * (set.invert ? -1 : 1) })   // some browsers report a leap now and then
@@ -616,12 +655,12 @@ const settle = () => setTimeout(() => { if (by === 'pads' && !fighting()) { cons
 let plugged = false, was = [], polled = 0, onward = 0, lean = ''   // `lean`: which way a menu is being gone through, and when it goes on by itself
 const busy = p => p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > 0.3)
 const controller = () => { try { return [...navigator.getGamepads()].filter(p => p?.connected && p.mapping === 'standard').sort((a, b) => busy(b) - busy(a) || b.timestamp - a.timestamp)[0] } catch {} }   // the one in use, or used last
-function tellPads() { const all = plugged ? [...navigator.getGamepads()].filter(p => p) : []; $('padNote').textContent = controller() ? 'Your controller is connected. Left stick moves, right stick looks, and each button on the screen shows what presses it. The menu button pauses, and so does the left stick pressed with the left trigger held.' : !navigator.getGamepads ? 'This browser gives the game only a pointer. The hero walks where it points, a press strikes, and the buttons on the screen do the rest. Hold Block to keep it up.' : all.length ? 'This browser does not know the buttons of your controller. Try Chrome or Edge.' : 'To use a controller, connect it and press any of its buttons.' }
+function tellPads() { const all = plugged ? [...navigator.getGamepads()].filter(p => p) : []; $('padNote').textContent = controller() ? 'Your controller is connected. Left stick moves, right stick looks, and each button on the screen shows what presses it. The menu button pauses, and so does the left stick pressed with the left trigger held.' : !navigator.getGamepads ? 'This browser gives the game only a pointer. The hero walks where it points, a press strikes, and the buttons on the screen do the rest. Hold Block to keep it up.' + (bare ? ' Circle pauses.' : '') : all.length ? 'This browser does not know the buttons of your controller. Try Chrome or Edge.' : 'To use a controller, connect it and press any of its buttons.' }
 addEventListener('gamepadconnected', () => { plugged = true; wake(); if (by === 'pads') by = ''; tellPads() })   // another make may have other names on its buttons
 addEventListener('gamepaddisconnected', () => { plugged = [...navigator.getGamepads()].some(p => p); was.forEach((d, i) => release('pad' + i)); was = []; tellPads(); if (by === 'pads' && !controller() && fighting()) setPaused(true) })
 /// Once a frame: arrows that turn the view, and the controller, which browsers do not tell of by themselves.
 function poll(now) {
-  const dt = Math.min((now - polled) / 1000, 0.05); polled = now
+  const dt = Math.min((now - polled) / 1000, bare ? 0.1 : 0.05); polled = now
   const turn = (x, y) => { input.lx += x * 3 * dt * set.look; input.ly += y * 2 * dt * set.look * (set.invert ? -1 : 1) }
   if (fighting()) { for (const c of going) if (turns[c]) turn(...turns[c]); follow(dt) } else if (lead && led()) nudge(dt)
   const p = controller(); if (!p) return
@@ -659,7 +698,7 @@ function announce(text) { waiting.push(text) }
 function hush() { waiting = []; bannerUntil = 0 }
 const saveKey = i => 'cleared-' + worlds[i][0]
 function saved(i) { try { const m = +localStorage.getItem(saveKey(i)) & 31; return m === 31 ? 0 : m } catch { return 0 } }   // a finished world starts afresh
-const write = (e, t) => { if (e.textContent !== t) e.textContent = t }, setText = (id, t) => write($(id), t)
+const write = (e, t) => { if (e.textContent !== t) e.textContent = t }, setText = (id, t) => write($(id), t), name = (id, t) => { if ($(id).textContent === t) return; setText(id, t); if (bare) snug($(id)) }   // on a key
 const readText = n => new TextDecoder().decode(new Uint8Array(W.memory.buffer, W.textPtr(), n)).split('\n')
 
 const worldWords = () => { if (room) $('worldText').textContent = room.versus ? 'Everyone for themselves, all equally strong. First to fell five wins.' : 'Foes are tougher the more of you there are. Stand by a fallen friend and they get up.' }
@@ -849,9 +888,9 @@ function hud(line) {
   $('foeBar').hidden = !line[2]; $('foeHp').style.transform = `scaleX(${o[15]})`
   const [level, xp, coins] = line[3].split('\t'); setText('level', `${level}\n${coins} coins`); $('xp').style.transform = `scaleX(${xp / 1000})`
   $('strike').style.setProperty('--k', o[39].toFixed(2)); $('strike').classList.toggle('full', o[39] >= 1)
-  setText('gift', heroes[hero][2]); $('gift').style.setProperty('--k', o[25].toFixed(2)); $('gift').classList.toggle('ready', o[26] > 0)
-  for (const i of [0, 1, 2, 3]) { const [title, note, state] = line[4 + i].split('\t'), b = $('skill' + i); b.classList.add('oath'); b.classList.toggle('live', state === '2'); b.classList.toggle('ready', state === '1'); setText('skill' + i, note ? title + '\n' + note : title) }
-  setText('heal', 'Heal ' + o[13]); setText('lock', o[16] ? 'Locked' : 'Lock'); $('dot').hidden = !o[18]
+  name('gift', heroes[hero][2]); $('gift').style.setProperty('--k', o[25].toFixed(2)); $('gift').classList.toggle('ready', o[26] > 0)
+  for (const i of [0, 1, 2, 3]) { const [title, note, state] = line[4 + i].split('\t'), b = $('skill' + i); b.classList.add('oath'); b.classList.toggle('live', state === '2'); b.classList.toggle('ready', state === '1'); name('skill' + i, note ? title + '\n' + note : title) }
+  name('heal', (bare ? 'Heal\u00a0' : 'Heal ') + o[13]); name('lock', o[16] ? 'Locked' : 'Lock'); $('dot').hidden = !o[18]
   $('mates').childNodes.forEach(m => { const hp = o[35 + m.seat]; write(m.firstChild, fight.names[m.seat] + (fight.versus ? ' ' + o[40 + m.seat] : '') + (hp < 0 ? ', away' : hp ? '' : ', fallen')); m.lastChild.firstChild.style.transform = `scaleX(${Math.max(0, hp)})` })
   if (o[17]) hush()
   else if (performance.now() >= bannerUntil && waiting.length) { words = waiting.shift(); bannerUntil = performance.now() + Math.max(3, words.length / 14) * 1000 }
@@ -1055,7 +1094,7 @@ function listRegions() {
   for (const s of document.querySelectorAll('.regions')) { s.replaceChildren(new Option(regions.length ? `Nearest: ${quick().name}` : 'Nearest', ''), ...list.map(([id, name]) => new Option(name + far(id), id))); s.value = list.some(r => r[0] === set.region) ? set.region : '' }
   $('regionNote').textContent = page && !set.home ? 'Here players connect straight to each other, whatever the region.' : !regions.length ? 'No game server answers yet.' : set.region && !regions.some(r => r.id === set.region) ? `Until a server runs there, you play in ${quick().name}.` : ''
 }
-$('toSettings').onclick = () => { show('settings'); $('setName').value = set.name; $('setSound').value = set.sound; $('setLook').value = set.look; $('setInvert').checked = set.invert; $('setHome').value = set.home; $('setSize').value = set.size; $('setLefty').checked = set.lefty; $('setFirst').checked = set.first; $('setShake').checked = set.shake; $('setBuzz').checked = set.buzz; $('buzzes').hidden = !navigator.vibrate && !controller()?.vibrationActuator; tellPads(); $('setServer').value = set.server; $('setServer').placeholder = `${set.name || 'Wanderer'}’s server`; listRegions(); find().catch(() => {}) }
+$('toSettings').onclick = () => { show('settings'); if (bare) tellEngine(); $('setName').value = set.name; $('setSound').value = set.sound; $('setLook').value = set.look; $('setInvert').checked = set.invert; $('setHome').value = set.home; $('setSize').value = set.size; $('setLefty').checked = set.lefty; $('setFirst').checked = set.first; $('setShake').checked = set.shake; $('setBuzz').checked = set.buzz; $('buzzes').hidden = !navigator.vibrate && !controller()?.vibrationActuator; tellPads(); $('setServer').value = set.server; $('setServer').placeholder = `${set.name || 'Wanderer'}’s server`; listRegions(); find().catch(() => {}) }
 $('setName').onchange = e => { set.name = e.target.value.trim().slice(0, 16); keep(); ask({t: 'name', name: set.name}) }
 document.querySelectorAll('.regions').forEach(s => s.onchange = e => { set.region = e.target.value; keep(); listRegions() })
 $('setHome').onchange = e => {   // points the game at a server someone runs themselves; nothing typed goes back to the game's own
@@ -1086,7 +1125,7 @@ let still = false   // whether the picture of a paused game has been drawn; noth
 renderer.domElement.addEventListener('webglcontextrestored', () => still = false)
 function resize() {
   still = false
-  const w = innerWidth, h = innerHeight
+  const w = innerWidth || 1, h = innerHeight || 1   // no size at all, as while a console enlarges the page, would leave numbers that are none
   const was = sideways; sideways = touch.matches && h > w   // upright phone: turn the picture, so rotation lock does not matter
   ;[width, height] = sideways ? [h, w] : [w, h]
   if (tv) { zoom = h / 490; rimX = w / 20; rimY = h / 20; width = w * 0.9 / zoom; height = h * 0.9 / zoom; Object.assign(renderer.domElement.style, {left: -rimX / zoom + 'px', top: -rimY / zoom + 'px'}) }
@@ -1101,6 +1140,7 @@ flat.add(new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({map: far
 function paint() {
   if (bare) {
     const h = hero3.value; camera.near = 0.08; camera.far = 180; camera.updateProjectionMatrix(); renderer.hero = h.z < 0 && {x: h.x, y: h.y, d: -h.z}
+    renderer.time = wind.value; renderer.air = air.visible && motesIn; renderer.fires = flames.filter(f => f.visible).map(f => f.position.toArray())
     renderer.feet = rigs.filter(r => r.root.visible).map(({root: {position: p}}) => [p.x, p.y, p.z, 0.42]); return renderer.render(scene, camera)
   }
   const {width: w, height: h} = renderer.domElement, lines = W.lines(), low = h > lines   // a light picture is this small already
@@ -1130,7 +1170,6 @@ const booth = new T.Scene(), eye = new T.PerspectiveCamera(60, 1, 0.1, 20), good
   booth.add(key, key.target, lamp, new T.AmbientLight(srgb(0.72, 0.78, 1), 0.85))
 }
 function trading(dt) {
-  if (bare) return renderer.render(booth, eye)   // the stall itself is too fine for it
   W.stall(steady ? 0 : dt, width / height, $('shop').offsetLeft / width); const o = new Float32Array(W.memory.buffer, W.outPtr(), 87)
   stall.forEach((m, i) => { const a = o.subarray(i * 12, i * 12 + 12); m.matrix.set(a[0], a[3], a[6], a[9], a[1], a[4], a[7], a[10], a[2], a[5], a[8], a[11], 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true })
   eye.aspect = width / height; eye.updateProjectionMatrix(); eye.position.set(o[84], o[85], o[86]); light.sky.value.copy(srgb(0.62, 0.62, 0.70))
@@ -1154,7 +1193,7 @@ function tick(now) {
   if (spare(now, last) && half && playing) return
   if (playing && last && now - last > 5000) setPaused(true)   // the machine slept, and not every one tells a page so
   const real = (now - last) / 1000, dt = paced(Math.min(Math.max(real, 0), bare ? 0.1 : 0.05)); last = now
-  if (!$('shop').hidden) return trading(dt)
+  if (!$('shop').hidden && !bare) return trading(dt)   // the stall is too fine for plain.js
   if (!playing) { if (!fight) { W.showcase(dt, $('kit').hidden ? -1 : shown); draw() } }
   else if (!paused || fight && !fight.done) {   // others do not wait for a pause
     const level = W.measure(real); if (level !== quality) { quality = level; suns[0].castShadow = quality < 3; resize(); settled = 0 } else if (settled < 12 && (settled += dt) >= 12) try { localStorage.setItem('picture', quality) } catch {}
@@ -1169,9 +1208,12 @@ function tick(now) {
     drift(dt); hud(words)
     if (new Float32Array(W.memory.buffer, W.outPtr(), 34)[33]) if (fight) { if (!fight.over) { fight.over = true; tell({t: 'over', waves: held}) } } else finish(`You held ${waves(held)}.\n${fresh ? 'Your best yet.' : best(hero) ? 'Your best is ' + best(hero) + '.' : ''}`.trim())
   }
-  const idle = playing && paused && !(fight && !fight.done); if (idle && still) return
-  still = idle; paint()
+  const idle = playing && paused && !(fight && !fight.done); if (idle && still) return drawn = 0
+  still = idle; paint(); if (bare) if (!drawn++) since = now; else if (now - since > 2000) { rate[+playing] = Math.round((drawn - 1) * 1000 / (now - since)); drawn = 0; tellEngine() }
 }
+/// How plain.js runs, for a photo of the screen.
+let drawn = 0, since = 0; const rate = ['?']   // pictures a second in the menu and in the last fight
+function tellEngine() { if (!$('settings').hidden) $('engine').textContent = `Engine: ${renderer.crew ? `${renderer.crew.length} of ${navigator.hardwareConcurrency ?? '?'} cores` : 'the page alone'}, ${rate[0]} pictures a second${1 in rate ? `, ${rate[1]} in the last fight` : ''}, ${renderer.domElement.width} x ${renderer.domElement.height} in ${innerWidth} x ${innerHeight}, console software ${/PlayStation 5\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? 'unknown'}` }
 
 /// The compiled rules expect a tiny operating system: a clock, random bytes and somewhere to print.
 function system() {
@@ -1191,13 +1233,13 @@ function system() {
 }
 /// The compiled rules, asked for three times: a phone's line drops now and then. What belongs together never comes from the cache unasked: rules and a saved memory of two builds hang the page.
 async function fetchRules(name = 'game.wasm', left = 2) {
-  try { const r = await fetch(name, {cache: name === 'game.wasm' ? 'default' : 'no-cache'}); if (!r.ok) throw Error(name + ': ' + r.status); return await r.arrayBuffer() }
-  catch (e) { if (!left) throw e; await new Promise(r => setTimeout(r, 1500)); return fetchRules(name, left - 1) }
+  try { const r = await fetch(name, {cache: name === 'game.wasm' ? 'default' : 'no-cache'}); if (!r.ok) throw Error(name + ': ' + r.status); const all = await r.arrayBuffer(); if (bare && all.byteLength < r.headers.get('content-length')) throw Error('cut short'); return all }
+  catch (e) { if (!left) throw bare ? Error(`${name}: ${e.message}`) : e; await new Promise(r => setTimeout(r, 1500)); return fetchRules(name, left - 1) }
 }
 async function boot() {
-  if (bare) $('boot').textContent = 'Loading the game… On this console that is 10 MB, so give it a moment.'
+  if (bare) $('boot').textContent = 'Loading the game… On this console that is 15 MB, so give it a moment.'
   if (!bare) { const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module }
-  else { const all = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([all])); s.onload = ok; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
+  else { const all = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([all])); s.onload = () => { URL.revokeObjectURL(s.src); ok() }; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
   W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', 'memory'].map(n => fetchRules(`plain-${n}.wasm`))); renderer.dress(bodies); thaw(W, memory) }
   W.drawAt(quality); if (bare) W.spare()
   const names = readText(W.names()).map(l => l.split('\t')); worlds = names.slice(0, 3); heroes = names.slice(3); places = readText(W.places()).map(l => l.split('\t')); listRegions()
@@ -1205,8 +1247,9 @@ async function boot() {
   fill('heroes', heroes, i => { if (fight) return false; if (room && !played(i)) { $('worldText').textContent = calls(i); return false } hero = i }); fill('worlds', worlds, i => room ? (tell({t: 'land', land: i}), false) : world = i)
   home(); if (asked) { history.replaceState(null, '', location.pathname); $('toTogether').click() } else if (known()) connect(); buildSky()
   await new Promise(r => setTimeout(r))   // the menu shows, and hears a tap, before the land and its foes are built
-  addEventListener('resize', resize); resize(); const ready = load(); requestAnimationFrame(tick); await ready
+  addEventListener('resize', resize); resize(); const ready = load(); requestAnimationFrame(tick); if (bare) { onerror = amiss; addEventListener('unhandledrejection', e => amiss(e.reason, '', 0, 0, e.reason)) } await ready
   if (window.AudioContext || window.webkitAudioContext) for (const name in recipes) setTimeout(() => { try { mix(name) } catch {} })
+  else if (window.Audio) try { tapes() } catch {}   // the game plays on in silence
   setTimeout(() => { if (!playing) { stock(); renderer.setRenderTarget(null); renderer.compile(booth, eye) } })   // or the first look at the merchant's stall would wait for them
 }
 resize(); onerror = null   // from here on boot() speaks for itself

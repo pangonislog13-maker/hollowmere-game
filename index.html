@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="hollowmere-open" content="https://pangonislog13-maker.github.io/hollowmere-game/">   <!-- where the game runs without a login; a page on claude.ai sends players there to play together -->
 <meta name="hollowmere-server" content="">   <!-- where the hub is, when it is not where this page came from -->
-<script>if (window.WebAssembly) document.write('<link rel="preload" href="game.wasm" as="fetch" crossorigin>')</script>   <!-- or it would wait for the drawing library -->
+<script>const ps5 = /PlayStation 5/i.test(navigator.userAgent); if (!ps5) document.write('<link rel="preload" href="game.wasm" as="fetch" crossorigin>')</script>   <!-- or it would wait for the drawing library -->
 <style>
 :root{color-scheme:dark;--parchment:#f2e6c7;--ink:#1f1714;--crimson:#b32121;--serif:"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
 *{box-sizing:border-box;min-width:0}
@@ -170,9 +170,11 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
   <p id="speech" hidden role="status"></p>
   <div id="slots" hidden><p>Tap a skill, then the button to carry it.</p></div>
 </main>
-<script>onerror = () => { const b = document.getElementById('boot'); document.body.append(b); b.style.cssText = 'margin:0;padding:8%;font-size:24px'; b.textContent = 'Could not start. Reload the page, or try another browser. On an Xbox, restart the console.' }   // three.js missing: the game's own script stops before it can say so, and its page has no size yet
+<script>/// What went wrong, for a photo of the screen: a console shows its owner nothing else.
+const wrong = e => ` ${e?.message || e} · ${String(e?.stack || '').split('\n').slice(0, 3).join(' ').replace(/https?:\S*\//g, '')} · ${navigator.userAgent}`
+onerror = (text, file, line, column, e) => { const b = document.getElementById('boot'); document.body.append(b); b.style.cssText = 'margin:0;padding:8%;font-size:24px'; b.textContent = (ps5 ? 'Could not start. Press triangle to reload the page.' : 'Could not start. Reload the page, or try another browser. On an Xbox, restart the console.') + ` ${String(file).split('/').pop()}:${line}:${column}` + wrong(e || text) }   // three.js missing: the game's own script stops before it can say so, and its page has no size yet
 if (!AbortSignal.timeout) AbortSignal.timeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal }   // Safari before 16
-{ const c = document.createElement('canvas'); if (!window.WebAssembly || !c.getContext('webgl2') && !c.getContext('webgl')) document.write('<script src="plain.js"><\/script>') }   // no WebGL, as on the PlayStation 5: a drawer that does without. No WebAssembly either: only that drawer has shapes ready, to make them takes minutes
+if (ps5) document.write('<script src="plain.js"><\/script>')   // its own engine, whatever its browser says of WebGL and WebAssembly; nobody else gets it
 </script>
 <script src="three.min.js"></script>
 <script src="fights.js"></script>
@@ -194,7 +196,7 @@ let room = null, fight = null                          // the room we are in wit
 const set = {name: '', region: '', sound: 1, look: 1, invert: false, home: '', size: 1, lefty: false, first: false, shake: true, buzz: true, server: '', closed: false, versus: false}; try { Object.assign(set, JSON.parse(localStorage.getItem('settings'))) } catch {}
 
 // ---------- Drawing: same lights, fog and materials as Stage.swift ----------
-const bare = !!window.Painter, toSun = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(-0.95, -0.7, 0, 'YXZ'))   // `bare`: drawn by plain.js
+const bare = ps5, toSun = new T.Vector3(0, 0, 1).applyEuler(new T.Euler(-0.95, -0.7, 0, 'YXZ'))   // `bare`: drawn by plain.js
 const renderer = bare ? new Painter(toSun) : new T.WebGLRenderer({antialias: true, powerPreference: 'high-performance'})
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap
 renderer.domElement.setAttribute('aria-hidden', 'true')
@@ -702,7 +704,7 @@ function home() {
   $('campaign').lastChild.textContent = lit ? `${worlds[world][0]}: ${lit} of 5 fires lit` : 'Light the five cold fires of a forgetful land'
   $('arena').lastChild.textContent = best(top) ? `Best: ${waves(best(top))}, held by the ${heroes[top][0]}` : 'Hold one ring, wave after wave'
   readPurse(); $('merchant').lastChild.textContent = `Weapons for every champion. ${money()} coins`
-  $('campaign').disabled = $('arena').disabled = $('merchant').disabled = false; if (window.WebAssembly) $('toTogether').disabled = false; else $('toTogether').lastChild.textContent = 'This browser is too slow for fights with others'
+  $('campaign').disabled = $('arena').disabled = $('merchant').disabled = false; if (!bare) $('toTogether').disabled = false; else $('toTogether').lastChild.textContent = 'This browser is too slow for fights with others'
   $('boot').hidden = true
 }
 function choose(r) {
@@ -1193,11 +1195,11 @@ async function fetchRules(name = 'game.wasm', left = 2) {
   catch (e) { if (!left) throw e; await new Promise(r => setTimeout(r, 1500)); return fetchRules(name, left - 1) }
 }
 async function boot() {
-  if (!window.WebAssembly) $('boot').textContent = 'Loading the game… On this browser that is 10 MB, so give it a moment.'
-  if (window.WebAssembly) { const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module }
+  if (bare) $('boot').textContent = 'Loading the game… On this console that is 10 MB, so give it a moment.'
+  if (!bare) { const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module }
   else { const all = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([all])); s.onload = ok; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
-  W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', ...code ? [] : ['memory']].map(n => fetchRules(`plain-${n}.wasm`))); renderer.bodies = readBodies(bodies); if (memory) thaw(W, memory) }   // compiled rules need no help, and it holds what only `spare` rules may use
-  W.drawAt(quality); if (!window.WebAssembly) W.spare()
+  W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', 'memory'].map(n => fetchRules(`plain-${n}.wasm`))); renderer.bodies = readBodies(bodies); thaw(W, memory) }
+  W.drawAt(quality); if (bare) W.spare()
   const names = readText(W.names()).map(l => l.split('\t')); worlds = names.slice(0, 3); heroes = names.slice(3); places = readText(W.places()).map(l => l.split('\t')); listRegions()
   const fill = (id, list, pick) => list.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l[0]; b.onclick = () => { if (pick(i) !== false) load() }; $(id).append(b) })
   fill('heroes', heroes, i => { if (fight) return false; if (room && !played(i)) { $('worldText').textContent = calls(i); return false } hero = i }); fill('worlds', worlds, i => room ? (tell({t: 'land', land: i}), false) : world = i)
@@ -1208,7 +1210,7 @@ async function boot() {
   setTimeout(() => { if (!playing) { stock(); renderer.setRenderTarget(null); renderer.compile(booth, eye) } })   // or the first look at the merchant's stall would wait for them
 }
 resize(); onerror = null   // from here on boot() speaks for itself
-boot().catch(e => { console.error(e); $('boot').textContent = $('start').textContent = 'Could not start. Reload the page.'; $('boot').hidden = false })
+boot().catch(e => { console.error(e); $('boot').textContent = $('start').textContent = 'Could not start. Reload the page.'; $('boot').append(wrong(e)); $('boot').hidden = false })
 }
 </script>
 </body>

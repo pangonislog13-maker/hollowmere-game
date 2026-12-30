@@ -98,6 +98,8 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 /* The PlayStation 5 has letters of its own, wider than most */
 .ps5 h1{font-size:32px}.ps5 :is(#heroes,#champions){grid-auto-columns:minmax(max-content,1fr)}.ps5 :is(#heroes,#champions) button{padding:4px 7px}.ps5 #worlds{grid-template-columns:repeat(3,auto)}.ps5 #worlds button{font-size:15px}
 .ps5 :is(#slots,#feats) button{font-size:12px;padding:3px 0;overflow-wrap:anywhere}.ps5 .skill b span+span{flex:none}.ps5 .key{padding:0 4px}.ps5 #hint{bottom:auto;top:90px}
+/* Rings that fill up cost its browser 10 ms or more for every picture; there the keys fill from below */
+.ps5 #strike{z-index:0}.ps5 #strike::after{inset:0;z-index:-1;-webkit-mask:none;mask:none;background:linear-gradient(to top,#a8600f calc(var(--k,0)*100%),#0000 0)}.ps5 #gift{background:radial-gradient(closest-side,#2a1d14 82%,#0000 84%),linear-gradient(to top,#ffa833 calc(var(--k)*100%),#f2e6c74d 0)}
 </style>
 </head>
 <body>
@@ -292,10 +294,10 @@ function buildSky() {
   for (let i = 0; i < 32; i++) { const m = solid(shaft); m.matrixAutoUpdate = false; m.visible = false; arrows.push(m); scene.add(m) }
   for (let i = 0; i < W.effectCount(); i++) shapes.push([takeMesh(7, i), i === W.fire() ? blaze : i >= W.solids() ? shine : W.effectGlows(i) ? glow : lit])
   for (let i = 0; i < 160; i++) { const m = solid(shaft, i ? glow : shine, false); m.matrixAutoUpdate = false; m.visible = false; m.frustumCulled = false; marks.push(m); scene.add(m) }
-  sparkGeo = takeMesh(6)
+  sparkGeo = takeMesh(6); if (bare) renderer.spark = sparkGeo
 }
 const tried = {}   // shapes worked out here for plain.js, by looks
-/// The shapes of a fighter. For plain.js most were worked out beforehand; a bought weapon still is here.
+/// The shapes of a fighter. For plain.js they were worked out beforehand; a look it does not know is worked out here.
 function body(kind, f, p) {
   if (!bare) return takeMesh(kind, f, p)
   const look = W.looks(f), made = renderer.bodies?.get(look); if (!made) return tried[[look, kind, p]] ??= takeMesh(kind, f, p)
@@ -351,19 +353,21 @@ trail.frustumCulled = false; scene.add(trail)
 // Sparks and blood
 const MAX = 320, motes = [], moteGeo = new T.BufferGeometry()
 moteGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(MAX * 3), 3)); moteGeo.setAttribute('color', new T.BufferAttribute(new Float32Array(MAX * 3), 3))
-const dust = new T.Points(moteGeo, new T.PointsMaterial({size: 0.07, vertexColors: true})); dust.frustumCulled = false; scene.add(dust)
+const dust = new T.Points(moteGeo, new T.PointsMaterial({size: 0.07, vertexColors: true})); dust.frustumCulled = false; scene.add(dust); if (bare) moteGeo.fly = new Float32Array(MAX * 4)   // plain.js draws them as streaks
 function burst(at, dir, color, count) {
   const d = new T.Vector3(dir[0], dir[1] + 0.4, dir[2]).normalize()
   for (let i = 0; i < count; i++) {
     const v = new T.Vector3().randomDirection().multiplyScalar(0.8).add(d).normalize().multiplyScalar(4.5 + (Math.random() - 0.5) * 5)
-    motes.push({p: new T.Vector3(...at), v, c: color, life: 0.35 + (Math.random() - 0.5) * 0.3})
+    motes.push({p: new T.Vector3(...at), v, c: color, life: 0.35 + (Math.random() - 0.5) * 0.3, kind: color === earth ? 2 : color === blood || color === chip ? 1 : 0})
   }
   if (motes.length > MAX) motes.splice(0, motes.length - MAX)
 }
+/// For plain.js: light where a blow lands, for one picture at least.
+function flash(at, life) { if (bare) motes.push({p: new T.Vector3(...at), v: new T.Vector3(), c: white, life, kind: 3, new: true}) }
 function drift(dt) {
-  for (let i = motes.length - 1; i >= 0; i--) { const m = motes[i]; m.life -= dt; if (m.life <= 0) motes.splice(i, 1); else { m.v.y -= 9 * dt; m.p.addScaledVector(m.v, dt) } }
+  for (let i = motes.length - 1; i >= 0; i--) { const m = motes[i]; m.life -= m.new ? 0 : dt; m.new = false; if (m.life <= 0) motes.splice(i, 1); else { m.v.y -= 9 * dt; m.p.addScaledVector(m.v, dt) } }
   const {position, color} = moteGeo.attributes
-  motes.forEach((m, i) => { m.p.toArray(position.array, i * 3); m.c.toArray(color.array, i * 3) })
+  motes.forEach((m, i) => { m.p.toArray(position.array, i * 3); m.c.toArray(color.array, i * 3); if (bare) moteGeo.fly.set([m.v.x, m.v.y, m.v.z, m.kind + m.life], i * 4) })
   position.needsUpdate = color.needsUpdate = true; moteGeo.setDrawRange(0, motes.length)
 }
 
@@ -866,9 +870,9 @@ function react(e, cleared) {
   const play = (name, volume = 1, rate = 1) => sound(name, volume * e.gain, e.pan, rate), heavy = e.b & 1, bony = e.b & 2
   switch (e.kind) {
     case 0: play(e.a ? 'heavySwing' : 'swing', 0.5); break
-    case 1: play(e.a || heavy ? 'heavyHit' : 'hit', bony && !heavy ? 0.6 : 1, 0.9 + Math.random() * 0.22); if (bony) play('bone', 1, 0.85 + Math.random() * 0.35); burst(e.at, e.dir, e.a ? amber : bony ? chip : blood, e.a || heavy ? 38 : 20); break
-    case 2: play('clang', 0.7); burst(e.at, e.dir, gold, 26); break
-    case 3: buzz(30); play('parry'); burst(e.at, e.dir, white, 60); break
+    case 1: play(e.a || heavy ? 'heavyHit' : 'hit', bony && !heavy ? 0.6 : 1, 0.9 + Math.random() * 0.22); if (bony) play('bone', 1, 0.85 + Math.random() * 0.35); burst(e.at, e.dir, e.a ? amber : bony ? chip : blood, e.a || heavy ? 38 : 20); flash(e.at, e.a || heavy ? 0.13 : 0.09); break
+    case 2: play('clang', 0.7); burst(e.at, e.dir, gold, 26); flash(e.at, 0.08); break
+    case 3: buzz(30); play('parry'); burst(e.at, e.dir, white, 60); flash(e.at, 0.2); break
     case 16: play('parry', 0.35, 1.5); burst(e.at, e.dir, white, 14); break
     case 4: buzz(60); play('hurt'); break
     case 5: play('death', 0.8); break
@@ -1141,7 +1145,7 @@ function paint() {
   if (bare) {
     const h = hero3.value; camera.near = 0.08; camera.far = 180; camera.updateProjectionMatrix(); renderer.hero = h.z < 0 && {x: h.x, y: h.y, d: -h.z}
     renderer.time = wind.value; renderer.air = air.visible && motesIn; renderer.fires = flames.filter(f => f.visible).map(f => f.position.toArray())
-    renderer.feet = rigs.filter(r => r.root.visible).map(({root: {position: p}}) => [p.x, p.y, p.z, 0.42]); return renderer.render(scene, camera)
+    renderer.feet = rigs.filter(r => r.root.visible).map(({root: {position: p}, parts}) => [p.x, p.y, p.z, 0.42 * parts[0].matrix.getMaxScaleOnAxis()]); return renderer.render(scene, camera)
   }
   const {width: w, height: h} = renderer.domElement, lines = W.lines(), low = h > lines   // a light picture is this small already
   const part = (near, end) => { camera.near = near; camera.far = end; camera.updateProjectionMatrix(); renderer.render(scene, camera) }
@@ -1237,7 +1241,7 @@ async function fetchRules(name = 'game.wasm', left = 2) {
   catch (e) { if (!left) throw bare ? Error(`${name}: ${e.message}`) : e; await new Promise(r => setTimeout(r, 1500)); return fetchRules(name, left - 1) }
 }
 async function boot() {
-  if (bare) $('boot').textContent = 'Loading the game… On this console that is 15 MB, so give it a moment.'
+  if (bare) $('boot').textContent = 'Loading the game… On this console that is 18 MB, so give it a moment.'
   if (!bare) { const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module }
   else { const all = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([all])); s.onload = () => { URL.revokeObjectURL(s.src); ok() }; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
   W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', 'memory'].map(n => fetchRules(`plain-${n}.wasm`))); renderer.dress(bodies); thaw(W, memory) }

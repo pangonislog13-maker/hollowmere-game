@@ -180,7 +180,7 @@ if (ps5) document.write('<script src="plain.js"><\/script>')   // its own engine
 <script src="fights.js"></script>
 <script src="page.js"></script>
 <script>
-{
+(function () {   // not a plain block: WebKit before 2.44, as on the PlayStation 5, loses the names around a function declared in one
 const $ = id => document.getElementById(id), T = window.THREE
 const game = $('game'), pad = $('pad'), steady = matchMedia('(prefers-reduced-motion: reduce)').matches
 const touch = matchMedia('(pointer: coarse)'), tv = /Xbox|PlayStation/i.test(navigator.userAgent)
@@ -313,7 +313,7 @@ let rising = null   // the land being raised: {index, done}. A tap that wants th
 const raise = index => { if (rising?.index !== index) { const r = rising = {index}; r.done = buildLand(r).finally(() => { if (rising === r) rising = null }) } return rising.done }
 async function buildLand(mine) {
   landIndex = -1; empty(land); flames = []; lawns = []; squares.length = 0
-  if (bare) { const l = readLand(await fetchRules(`plain-land${mine.index}.wasm`)); if (mine !== rising) return; renderer.land = l; renderer.flame = blaze }
+  if (bare) { const l = await fetchRules(`plain-land${mine.index}.wasm`); if (mine !== rising) return; renderer.raise(l); renderer.flame = blaze }
   const brazier = takeMesh(2), fire = takeMesh(3)
   for (let i = 0; i < 5; i++) {
     W.ground(i); const p = new Float32Array(W.memory.buffer, W.outPtr(), 3)
@@ -1150,7 +1150,7 @@ let refresh = 16, seen = 0
 function spare(now, drawn) { refresh += Math.max(-2, Math.min(2, now - seen - refresh)) * 0.1; seen = now; return refresh < 9.2 && now - drawn < 11.5 }
 let half = false, soon = 0, tardy = 0   // whether a 120 Hz screen gets every second picture: in a shared fight, which has 60 steps a second, and where one in ten comes late, as an even 60 looks better
 function tick(now) {
-  requestAnimationFrame(tick); poll(now)
+  requestAnimationFrame(tick); poll(now); if (bare && renderer.busy) return
   if (spare(now, last) && half && playing) return
   if (playing && last && now - last > 5000) setPaused(true)   // the machine slept, and not every one tells a page so
   const real = (now - last) / 1000, dt = paced(Math.min(Math.max(real, 0), bare ? 0.1 : 0.05)); last = now
@@ -1198,7 +1198,7 @@ async function boot() {
   if (bare) $('boot').textContent = 'Loading the game… On this console that is 10 MB, so give it a moment.'
   if (!bare) { const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module }
   else { const all = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([all])); s.onload = ok; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
-  W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', 'memory'].map(n => fetchRules(`plain-${n}.wasm`))); renderer.bodies = readBodies(bodies); thaw(W, memory) }
+  W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', 'memory'].map(n => fetchRules(`plain-${n}.wasm`))); renderer.dress(bodies); thaw(W, memory) }
   W.drawAt(quality); if (bare) W.spare()
   const names = readText(W.names()).map(l => l.split('\t')); worlds = names.slice(0, 3); heroes = names.slice(3); places = readText(W.places()).map(l => l.split('\t')); listRegions()
   const fill = (id, list, pick) => list.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l[0]; b.onclick = () => { if (pick(i) !== false) load() }; $(id).append(b) })
@@ -1210,8 +1210,9 @@ async function boot() {
   setTimeout(() => { if (!playing) { stock(); renderer.setRenderTarget(null); renderer.compile(booth, eye) } })   // or the first look at the merchant's stall would wait for them
 }
 resize(); onerror = null   // from here on boot() speaks for itself
+Object.assign(globalThis, {outfit, paced, prove, showSkills, spare})   // for the tests
 boot().catch(e => { console.error(e); $('boot').textContent = $('start').textContent = 'Could not start. Reload the page.'; $('boot').append(wrong(e)); $('boot').hidden = false })
-}
+})()
 </script>
 </body>
 </html>

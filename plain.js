@@ -1,4 +1,4 @@
-// Draws the game where a browser has no WebGL, as on the PlayStation 5: a stand-in for three.js's WebGLRenderer that needs only a 2D canvas.
+// Draws the game on the PlayStation 5, whose browser has no WebGL to rely on: a stand-in for three.js's WebGLRenderer that needs only a 2D canvas.
 // Everything is a handful of small convex solids. The faces of one that look at the eye never cover each other, so a solid is two or three fills
 // without any sorting; the solids and the squares of the ground are painted from far to near. The browser's own code does the filling.
 {

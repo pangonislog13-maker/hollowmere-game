@@ -88,6 +88,9 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 #pause{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:220px;display:grid;gap:12px}
 #result{margin:0;padding:12px;background:var(--ink);text-align:center;white-space:pre-line;font:700 17px/1.35 var(--serif)}
 #pause button{background:var(--ink);font-size:20px;min-height:50px}
+#hint{display:none;bottom:14px}.keys #hint{display:block}.keys.aiming #hint,.keys .stick,.pads .stick{display:none}
+.keys .key::before,.pads .key::before{content:attr(data-cap);position:absolute;top:-7px;left:50%;transform:translateX(-50%);padding:2px 5px;background:var(--parchment);color:var(--ink);font:700 12px/1 system-ui,sans-serif;text-shadow:none;white-space:nowrap}
+.pads :focus{outline:3px solid #fff;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -105,6 +108,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
     <div class="bar" id="foeBar" style="left:calc(50% - 80px);top:90px;width:160px;height:8px"><i id="foeHp"></i></div>
     <div id="dot" style="left:calc(50% - 2.5px);top:calc(50% - 2.5px);width:5px;height:5px;border-radius:50%;background:var(--parchment)"></div>
     <div class="word" id="banner" role="status"></div>
+    <div class="word" id="hint">Click to aim with the mouse</div>
     <div class="stick" id="base"></div><div class="stick" id="knob"></div>
     <button id="leave">Menu</button>
   </div>
@@ -132,6 +136,9 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
       <label class="set">Left-handed<input id="setLefty" type="checkbox"></label>
       <label class="set">Look upside down<input id="setInvert" type="checkbox"></label>
       <label class="set">Start in first person<input id="setFirst" type="checkbox"></label>
+      <h2>Keyboard, mouse and controller</h2>
+      <p class="note">W A S D to move, mouse or arrows to look. Left click or J strikes, right click or K blocks, Space dodges. F or middle click locks on, 1 to 4 use skills, E your lantern move, R heals, V changes the view, Esc opens the menu.</p>
+      <p class="note" id="padNote" role="status"></p>
       <h2>Sound and feel</h2>
       <label class="set">Sound<input id="setSound" type="range" min="0" max="1" step="0.05"></label>
       <label class="set">Shaking picture<input id="setShake" type="checkbox"></label>
@@ -413,7 +420,7 @@ function sound(name, volume = 1, pan = 0, rate = 1) {
 }
 
 // ---------- Touch: same layout and rules as ControlPad ----------
-const input = {mx: 0, my: 0, lx: 0, ly: 0, keys: 0}, roles = new Map()
+const input = {mx: 0, my: 0, lx: 0, ly: 0, keys: 0}, roles = new Map(), pressed = new Map()   // `pressed`: which finger, key or button holds which of the keys below
 const STRIKE = 0, BLOCK = 1
 const keys = [   // name, distance from right, distance from bottom, size, bits set on press, bit held
   ['strike', 'Strike', 62, 72, 92, 1 << 2 | 1, STRIKE], ['block', 'Block', 146, 118, 70, 2, BLOCK], ['dodge', 'Dodge', 152, 40, 64, 1 << 3],
@@ -432,16 +439,25 @@ function stick(x, y, kx = x, ky = y) { for (const [id, a, b] of [['base', x, y],
 const rest = () => stick(set.lefty ? width - 92 : 92, height - 88)
 /// Screen point to game point, allowing for the picture being turned on an upright phone.
 const local = e => sideways ? [e.clientY, height - e.clientX] : [e.clientX, e.clientY]
-function reset() { Object.assign(input, {mx: 0, my: 0, lx: 0, ly: 0, keys: input.keys & 64}); roles.clear(); keys.forEach(k => k.el.classList.remove('down')); rest() }
+function reset() { Object.assign(input, {mx: 0, my: 0, lx: 0, ly: 0, keys: input.keys & 64}); roles.clear(); pressed.clear(); going.clear(); stood = [0, 0]; keys.forEach(k => k.el.classList.remove('down')); rest() }
+function press(from, key) {
+  if (pressed.has(from)) return
+  pressed.set(from, key); key.el.classList.add('down'); input.keys |= key.press; if (key.id === 'view') input.keys ^= 64
+}
+function release(from) {
+  const key = pressed.get(from); if (!key) return
+  pressed.delete(from); if ([...pressed.values()].includes(key)) return   // something else holds it still
+  key.el.classList.remove('down'); if (key.held !== undefined) input.keys &= ~(1 << key.held)
+}
 
 pad.addEventListener('pointerdown', e => {
-  if (paused || e.target.id === 'leave') return
+  if (paused || e.target.id === 'leave' || aiming()) return
+  if (e.pointerType === 'mouse') { if (e.button) return; grab() }   // where a page may not take the mouse, it drags the view and presses the keys as a finger does
   const [x, y] = local(e), away = set.lefty ? x : width - x   // from the side with the keys
   // Nearest button within a forgiving radius, so thumbs need not be exact.
   const [key, gap] = keys.map(k => [k, Math.hypot(k.x - away, height - k.y - y) - k.d / 2]).sort((a, b) => a[1] - b[1])[0]
   if (gap < 8) {
-    roles.set(e.pointerId, {key, x, y}); key.el.classList.add('down'); input.keys |= key.press
-    if (key.id === 'view') input.keys ^= 64
+    roles.set(e.pointerId, {key, x, y}); press(e.pointerId, key)
   } else if (width - away < width * 0.45 && Math.hypot(input.mx, input.my) < 0.3) { roles.set(e.pointerId, {stick: true, x, y}); stick(x, y) }
   else roles.set(e.pointerId, {look: true, x, y})
   try { pad.setPointerCapture(e.pointerId) } catch {}
@@ -460,13 +476,118 @@ pad.addEventListener('pointermove', e => {
 })
 function lift(e) {
   const r = roles.get(e.pointerId); if (!r) return
-  roles.delete(e.pointerId)
+  roles.delete(e.pointerId); release(e.pointerId)
   if (r.stick) { input.mx = input.my = 0; rest() }
-  else if (r.key) { r.key.el.classList.remove('down'); if (r.key.held !== undefined) input.keys &= ~(1 << r.key.held) }
 }
 pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift)
 pad.addEventListener('touchstart', e => { if (e.target.id !== 'leave') e.preventDefault() }, {passive: false})   // no magnifier or scrolling mid-fight
 document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('contextmenu', e => e.preventDefault())
+
+// ---------- Keyboard, mouse and controller ----------
+let stood = [0, 0]   // where the controller's left stick was when the game last heard of it
+const byId = Object.fromEntries(keys.map(k => [k.id, k])), going = new Set()   // `going`: the keys that move and turn, while down
+const binds = {KeyJ: 'strike', KeyK: 'block', Space: 'dodge', KeyF: 'lock', KeyV: 'view', KeyR: 'heal', KeyE: 'gift', Digit1: 'skill0', Digit2: 'skill1', Digit3: 'skill2', Digit4: 'skill3'}   // by place on the keyboard, whatever is printed there
+const ways = {KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0]}, turns = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}
+const clicks = ['strike', 'lock', 'block'], buttons = ['dodge', 'heal', 'strike', 'gift', 'block', 'strike', 'block', 'strike', 'view', , , 'lock', 'skill0', 'skill2', 'skill3', 'skill1']   // in the order of the browsers' standard controller; 9 is the menu
+const caps = {strike: 'Click', block: 'Right click', dodge: 'Space', lock: 'F', view: 'V', heal: 'R', gift: 'E', skill0: '1', skill1: '2', skill2: '3', skill3: '4'}
+/// What is printed on this make of controller.
+const printed = id => {
+  const [a, b, y, lt, rt, view, rs] = /054c|playstation|dualsense|dualshock/i.test(id) ? ['✕', '○', '△', 'L2', 'R2', 'Create', 'R3'] : /057e|nintendo|joy-con/i.test(id) ? ['B', 'A', 'X', 'ZL', 'ZR', '−', 'R'] : ['A', 'B', 'Y', 'LT', 'RT', 'View', 'RS']
+  return {strike: rt, block: lt, dodge: a, lock: rs, view, heal: b, gift: y, skill0: '▲', skill1: '▶', skill2: '▼', skill3: '◀'}
+}
+const letGo = () => document.pointerLockElement && document.exitPointerLock()
+let by = ''   // what the player last used: 'touch', 'keys' for keyboard and mouse, or 'pads'
+function use(how, words = caps) {
+  if (by === how) return
+  by = how; game.classList.toggle('keys', by === 'keys'); game.classList.toggle('pads', by === 'pads'); for (const k of keys) k.el.dataset.cap = words[k.id]
+  if (by !== 'keys') letGo()
+}
+use(touch.matches ? 'touch' : 'keys')
+const aiming = () => document.pointerLockElement === pad, fighting = () => playing && !paused
+/// Takes the mouse for aiming. Browsers allow it only after a click, and for a moment after Esc not at all: then the hint stays and the next click does it.
+function grab() { document.activeElement?.blur(); if (by === 'keys' && !aiming()) try { pad.requestPointerLock?.()?.catch?.(() => {}) } catch {} }
+let freed = -1e9   // when the mouse was last let go
+document.addEventListener('pointerlockchange', () => { game.classList.toggle('aiming', aiming()); if (aiming()) { for (const id of roles.keys()) release(id); roles.clear() } else { freed = performance.now(); if (fighting() && by === 'keys') setPaused(true) } })   // Esc lets go of it, and the page may hear nothing else of that key
+document.addEventListener('pointerdown', e => use(e.pointerType === 'mouse' ? 'keys' : 'touch'), true)
+document.addEventListener('mousedown', e => { if (fighting() && e.target !== $('leave') && clicks[e.button] && (aiming() || (e.button || e.buttons > 1) && by === 'keys')) { e.preventDefault(); press('mouse' + e.button, byId[clicks[e.button]]) } })
+document.addEventListener('mouseup', e => release('mouse' + e.button))
+document.addEventListener('mousemove', e => { if (!aiming() || !fighting()) return; const cap = v => Math.max(-250, Math.min(250, v)); input.lx += cap(e.movementX) * 0.0024 * set.look; input.ly += cap(e.movementY) * 0.0024 * set.look * (set.invert ? -1 : 1) })   // some browsers report a leap now and then
+const walk = () => { let x = 0, y = 0; for (const c of going) if (ways[c]) { x += ways[c][0]; y += ways[c][1] } const l = Math.hypot(x, y) || 1; input.mx = x / l; input.my = y / l }
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+  const typing = e.target.matches?.('input:not([type=checkbox],[type=range]),select')
+  if (e.code === 'Escape') { if (!e.repeat && performance.now() - freed > 300) { use('keys'); fighting() ? setPaused(true) : back() } return }
+  if (!fighting()) { if (turns[e.code] && !e.target.matches?.('select') && !(turns[e.code][0] && (typing || e.target.type === 'range'))) { e.preventDefault(); use('keys'); step(...turns[e.code]) } return }
+  if (!binds[e.code] && !ways[e.code] && !turns[e.code]) return
+  e.preventDefault(); use('keys'); if (e.repeat) return
+  if (binds[e.code]) press(e.code, byId[binds[e.code]]); else { going.add(e.code); if (ways[e.code]) walk() }
+})
+document.addEventListener('keyup', e => { if (fighting() && binds[e.code]) e.preventDefault(); release(e.code); if (going.delete(e.code) && ways[e.code]) walk(); if (e.key === 'Meta') drop() })   // a Mac tells of no key let go while Command is down
+const drop = () => { if (fighting()) reset() }
+addEventListener('blur', drop)   // nor does a page hear of keys let go in another window
+
+/// What can be chosen now: only what lies on top.
+function choices() {
+  const top = ['tree', 'kit', 'shop', 'pause', 'menu'].find(id => !$(id).hidden)
+  return [...game.querySelectorAll(`#call button,#slots button,#${top} :is(button,input,select,summary)`)].filter(e => !e.disabled && e.getClientRects().length && !e.matches('details:not([open])>:not(summary),details:not([open])>:not(summary) *'))
+}
+const first = all => ['resume', 'start', 'campaign', 'quick'].map($).find(e => all.includes(e)) ?? all.find(e => e.id !== 'back' && !('home' in e.dataset)) ?? all[0]
+/// Moves the choice to the nearest one that way, or changes the slider or list it is on.
+function step(x, y) {
+  const all = choices(), now = document.activeElement; if (!all.includes(now)) return first(all)?.focus()
+  if (x && by === 'pads' && (now.type === 'range' || now.tagName === 'SELECT')) {
+    if (now.type === 'range') x > 0 ? now.stepUp() : now.stepDown(); else now.selectedIndex = Math.max(0, Math.min(now.length - 1, now.selectedIndex + x))
+    for (const t of ['input', 'change']) now.dispatchEvent(new Event(t)); return
+  }
+  const box = e => { const r = e.getBoundingClientRect(), a = local({clientX: r.left, clientY: r.top}), b = local({clientX: r.right, clientY: r.bottom}); return [0, 1].map(i => [Math.min(a[i], b[i]), Math.max(a[i], b[i])]) }
+  const i = x ? 0 : 1, way = x + y, from = box(now), mid = r => (r[0] + r[1]) / 2; let best, least = Infinity
+  for (const e of all) {
+    const to = box(e), ahead = (mid(to[i]) - mid(from[i])) * way; if (e === now || ahead < 4) continue
+    const list = e.closest('#wares'), a = list?.getBoundingClientRect(), b = e.getBoundingClientRect(); if (list && !list.contains(now) && (b.bottom <= a.top || b.top >= a.bottom)) continue   // scrolled out of sight
+    const aside = Math.max(0, to[1 - i][0] - from[1 - i][1], from[1 - i][0] - to[1 - i][1]), far = ahead + aside * 3 + Math.abs(mid(to[1 - i]) - mid(from[1 - i])) * 0.1; if (far < least) { least = far; best = e }
+  }
+  best?.focus(); best?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+}
+/// Closes what lies on top.
+function back() {
+  const done = {tree: 'done', kit: 'kitDone', shop: 'shopDone'}, top = Object.keys(done).find(id => !$(id).hidden)
+  if (top) $(done[top]).click(); else if (playing) { if ($('result').hidden) $('resume').click() } else choices().find(e => e.id === 'back' || 'home' in e.dataset)?.click()
+}
+const settle = () => setTimeout(() => { if (by === 'pads' && !fighting()) { const all = choices(); if (!all.includes(document.activeElement)) first(all)?.focus() } })
+let plugged = false, was = [], polled = 0, onward = 0, lean = ''   // `lean`: which way a menu is being gone through, and when it goes on by itself
+const busy = p => p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > 0.3)
+const controller = () => { try { return [...navigator.getGamepads()].filter(p => p?.connected && p.mapping === 'standard').sort((a, b) => busy(b) - busy(a) || b.timestamp - a.timestamp)[0] } catch {} }   // the one in use, or used last
+function tellPads() { const all = plugged ? [...navigator.getGamepads()].filter(p => p) : []; $('padNote').textContent = controller() ? 'Your controller is connected. Left stick moves, right stick looks, and each button on the screen shows what presses it.' : all.length ? 'This browser does not know the buttons of your controller. Try Chrome or Edge.' : 'To use a controller, connect it and press any of its buttons.' }
+addEventListener('gamepadconnected', () => { plugged = true; if (by === 'pads') by = ''; tellPads() })   // another make may have other names on its buttons
+addEventListener('gamepaddisconnected', () => { plugged = [...navigator.getGamepads()].some(p => p); was.forEach((d, i) => release('pad' + i)); was = []; tellPads(); if (by === 'pads' && !controller() && fighting()) setPaused(true) })
+/// Once a frame: arrows that turn the view, and the controller, which browsers do not tell of by themselves.
+function poll(now) {
+  const dt = Math.min((now - polled) / 1000, 0.05); polled = now
+  const turn = (x, y) => { input.lx += x * 3 * dt * set.look; input.ly += y * 2 * dt * set.look * (set.invert ? -1 : 1) }
+  if (fighting()) for (const c of going) if (turns[c]) turn(...turns[c])
+  const p = plugged && controller(); if (!p) return
+  const down = p.buttons.map(b => b.pressed || b.value > 0.4), stick = (x, y) => { const l = Math.hypot(x, y), k = l < 0.18 ? 0 : Math.min(1, (l - 0.18) / 0.77) / l; return [x * k, y * k] }
+  const old = was; was = down; let [mx, my] = stick(p.axes[0], p.axes[1]), [lx, ly] = stick(p.axes[2], p.axes[3])
+  if (down.some((d, i) => d && !old[i]) || Math.hypot(mx, my) > 0.4 || Math.hypot(lx, ly) > 0.4) use('pads', printed(p.id))
+  if (by !== 'pads') mx = my = lx = ly = 0   // one left lying about steers nothing, but what it held is still let go
+  down.forEach((d, i) => {
+    if (d === !!old[i]) return
+    if (!d) return release('pad' + i)
+    if (audio?.state !== 'running') wake()
+    if (i === 9) { if (fighting()) setPaused(true); else if (playing) back(); settle() }
+    else if (fighting()) { if (buttons[i]) press('pad' + i, byId[buttons[i]]) }
+    else if (i === 0) { const all = choices(), e = document.activeElement; if (all.includes(e)) e.click(); settle() }
+    else if (i === 1) { back(); settle() }
+  })
+  if (fighting()) {
+    const rest = !mx && !my && (stood[0] || stood[1]); if (rest || Math.hypot(mx - stood[0], my - stood[1]) > 0.04) { stood = [mx, my]; input.mx = mx; input.my = -my }   // no more often than it matters, as with a thumb
+    turn(lx * Math.hypot(lx, ly), ly * Math.hypot(lx, ly)); return
+  }
+  stood = [0, 0]
+  const x = down[15] - down[14] || (Math.abs(mx) > 0.5 && Math.abs(mx) > Math.abs(my) ? Math.sign(mx) : 0), y = x ? 0 : down[13] - down[12] || (Math.abs(my) > 0.5 ? Math.sign(my) : 0), to = x + ' ' + y
+  if (to !== lean) { lean = to; onward = now + 380 } else if (now > onward) onward = now + 120; else return
+  if (x || y) step(x, y)
+}
 
 // ---------- Menu, heads-up display, saving ----------
 let bannerUntil = 0, waiting = [], words = ''
@@ -505,11 +626,11 @@ function home() {
   const lit = saved(world).toString(2).replaceAll('0', '').length, top = heroes.map((h, i) => i).sort((a, b) => best(b) - best(a))[0]
   $('campaign').lastChild.textContent = lit ? `${worlds[world][0]}: ${lit} of 5 fires lit` : 'Light the five cold fires of a forgetful land'
   $('arena').lastChild.textContent = best(top) ? `Best: ${waves(best(top))}, held by the ${heroes[top][0]}` : 'Hold one ring, wave after wave'
-  readPurse(); $('merchant').lastChild.textContent = `Fifty weapons for each champion. ${money()} coins`
+  readPurse(); $('merchant').lastChild.textContent = `Weapons for every champion. ${money()} coins`
   $('campaign').disabled = $('arena').disabled = $('toTogether').disabled = $('merchant').disabled = false; $('boot').hidden = true
 }
 function choose(r) {
-  ring = r; $('mode').textContent = room ? room.name : r ? 'Arena' : 'Campaign'; $('back').textContent = room ? 'Leave' : 'Back'; $('crew').hidden = $('asking').hidden = !room; show('setup'); $('back').focus({preventScroll: true})
+  ring = r; $('mode').textContent = room ? room.name : r ? 'Arena' : 'Campaign'; $('back').textContent = room ? 'Leave' : 'Back'; $('crew').hidden = $('asking').hidden = !room; show('setup'); if (by === 'touch') $('back').focus({preventScroll: true}); else $('heroes').children[hero].focus()   // a second press of the same button must not leave again
   load()
 }
 $('campaign').onclick = () => choose(0); $('arena').onclick = () => choose(3); $('back').onclick = () => room ? leave() : home()
@@ -599,14 +720,15 @@ $('shopDone').onclick = () => { $('shop').hidden = $('speech').hidden = true; $(
 function begin() {
   $('menu').hidden = true; pad.hidden = false; reset(); if (!fight) W.begin(); playing = true; paused = false
   held = 0; fresh = false; half = !!fight; soon = tardy = 0; input.keys = set.first ? 64 : 0; wake(); sound('horn', 0.7); hush(); if (!fight?.versus) announce(ring ? 'The ring gives back whoever fell in it.\nHold it as long as you can.' : 'Five fires kept this land’s names.\nLight them again.')
+  grab()
 }
-function setPaused(on) { if (!playing || paused && !$('result').hidden) return; paused = on; $('pause').hidden = !on || !$('kit').hidden; $('learn').hidden = $('swap').hidden = !!room; $('quit').textContent = room ? 'Leave the server' : 'Main menu'; reset(); if (!on) wake() }
+function setPaused(on) { if (!playing || paused && !$('result').hidden) return; paused = on; if (on) letGo(); $('pause').hidden = !on || !$('kit').hidden; $('learn').hidden = $('swap').hidden = !!room; $('quit').textContent = room ? 'Leave the server' : 'Main menu'; reset(); if (!on) { wake(); grab() } }
 for (const t of ['pointerup', 'touchend', 'click']) document.addEventListener(t, e => e.isTrusted && audio?.state !== 'running' && wake(), true)   // a call or Siri stops the sound too, and #pad gives no clicks
 $('start').onclick = () => room ? tell({t: 'start'}) : begin(); $('leave').onpointerup = $('leave').onclick = () => setPaused(true); $('resume').onclick = () => { if ($('result').hidden) return setPaused(false); if (room) return lobby(); finish(''); W.again(); setPaused(false); begin() }
 /// The end of a run in the ring; no words put the plain pause box back.
 function finish(words) { if (words) { setPaused(true); $('banner').style.opacity = 0 } $('result').hidden = !words; $('result').textContent = words; $('resume').textContent = words ? room ? 'Back to the server' : 'Fight again' : 'Resume' }
 $('quit').onclick = () => { if (room) return leave(); toMenu(); home(); load() }
-function toMenu() { playing = paused = false; fight = null; finish(''); $('pause').hidden = pad.hidden = true; $('menu').hidden = false; for (const id of ['shop', 'speech', 'tree', 'kit', 'slots']) $(id).hidden = true; $('mates').replaceChildren() }
+function toMenu() { playing = paused = false; letGo(); fight = null; finish(''); $('pause').hidden = pad.hidden = true; $('menu').hidden = false; for (const id of ['shop', 'speech', 'tree', 'kit', 'slots']) $(id).hidden = true; $('mates').replaceChildren() }
 document.addEventListener('visibilitychange', () => {
   still = false
   if (document.hidden) setPaused(true)
@@ -616,7 +738,7 @@ renderer.domElement.addEventListener('webglcontextlost', () => { setPaused(true)
 renderer.domElement.addEventListener('webglcontextrestored', () => $('lost').hidden = true)
 
 const white = srgb(1, 0.95, 0.75), gold = srgb(1, 0.8, 0.4), amber = srgb(1, 0.75, 0.3), blood = srgb(0.6, 0.06, 0.05), chip = srgb(0.85, 0.8, 0.66), earth = srgb(0.55, 0.45, 0.32)
-const buzz = ms => set.buzz && navigator.vibrate?.(ms)   // iPhones have no such thing for pages
+const buzz = ms => set.buzz && (by === 'pads' ? controller()?.vibrationActuator?.playEffect?.('dual-rumble', {duration: ms * 3, strongMagnitude: 0.6, weakMagnitude: 0.6})?.catch?.(() => {}) : navigator.vibrate?.(ms))   // iPhones have no such thing for pages
 function react(e, cleared) {
   const play = (name, volume = 1, rate = 1) => sound(name, volume * e.gain, e.pan, rate), heavy = e.b & 1, bony = e.b & 2
   switch (e.kind) {
@@ -842,7 +964,7 @@ function listRegions() {
   for (const s of document.querySelectorAll('.regions')) { s.replaceChildren(new Option(regions.length ? `Nearest: ${quick().name}` : 'Nearest', ''), ...list.map(([id, name]) => new Option(name + far(id), id))); s.value = list.some(r => r[0] === set.region) ? set.region : '' }
   $('regionNote').textContent = page && !set.home ? 'Here players connect straight to each other, whatever the region.' : !regions.length ? 'No game server answers yet.' : set.region && !regions.some(r => r.id === set.region) ? `Until a server runs there, you play in ${quick().name}.` : ''
 }
-$('toSettings').onclick = () => { show('settings'); $('setName').value = set.name; $('setSound').value = set.sound; $('setLook').value = set.look; $('setInvert').checked = set.invert; $('setHome').value = set.home; $('setSize').value = set.size; $('setLefty').checked = set.lefty; $('setFirst').checked = set.first; $('setShake').checked = set.shake; $('setBuzz').checked = set.buzz; $('buzzes').hidden = !navigator.vibrate; $('setServer').value = set.server; $('setServer').placeholder = `${set.name || 'Wanderer'}’s server`; listRegions(); find().catch(() => {}) }
+$('toSettings').onclick = () => { show('settings'); $('setName').value = set.name; $('setSound').value = set.sound; $('setLook').value = set.look; $('setInvert').checked = set.invert; $('setHome').value = set.home; $('setSize').value = set.size; $('setLefty').checked = set.lefty; $('setFirst').checked = set.first; $('setShake').checked = set.shake; $('setBuzz').checked = set.buzz; $('buzzes').hidden = !navigator.vibrate && !controller()?.vibrationActuator; tellPads(); $('setServer').value = set.server; $('setServer').placeholder = `${set.name || 'Wanderer'}’s server`; listRegions(); find().catch(() => {}) }
 $('setName').onchange = e => { set.name = e.target.value.trim().slice(0, 16); keep(); ask({t: 'name', name: set.name}) }
 document.querySelectorAll('.regions').forEach(s => s.onchange = e => { set.region = e.target.value; keep(); listRegions() })
 $('setHome').onchange = e => {   // points the game at a server someone runs themselves; nothing typed goes back to the game's own
@@ -930,7 +1052,7 @@ let refresh = 16, seen = 0
 function spare(now, drawn) { refresh += Math.max(-2, Math.min(2, now - seen - refresh)) * 0.1; seen = now; return refresh < 9.2 && now - drawn < 11.5 }
 let half = false, soon = 0, tardy = 0   // whether a 120 Hz screen gets every second picture: in a shared fight, which has 60 steps a second, and where one in ten comes late, as an even 60 looks better
 function tick(now) {
-  requestAnimationFrame(tick)
+  requestAnimationFrame(tick); poll(now)
   if (spare(now, last) && half && playing) return
   const real = (now - last) / 1000, dt = paced(Math.min(Math.max(real, 0), 0.05)); last = now
   if (!$('shop').hidden) return trading(dt)

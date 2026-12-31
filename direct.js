@@ -5,7 +5,7 @@
 // shortcut: one phone passes on the words of everyone in the lobby; give the lobby a server of its own at some fifty players at once.
 globalThis.direct = async (options = {}) => {
 const HERE = 'hollowmere-1-', DEAD = 8000, nap = ms => new Promise(r => setTimeout(r, ms))
-const chance = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => (b % 36).toString(36)).join(''), me = chance(16)
+const chance = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => (b % 36).toString(36)).join(''), me = chance(16), key = chance(20)   // key: told only to whoever holds a room, so that a new line can take the place of a broken one at once
 let by = chance(20); try { by = localStorage.getItem('me-here') ?? by; localStorage.setItem('me-here', by) } catch {}
 const all = new Set(), calls = new Map()   // every line to the introducer, and who is being called
 
@@ -23,22 +23,27 @@ const reach = id => new Promise((ok, no) => {
   const fail = e => { e.blocked = !!c?.peerConnection?.remoteDescription; c?.close(); end(no)(e) }   // blocked: they answered, and still no line came about
   if (!c) return end(no)(Error('no line')); calls.set(id, fail); c.on('open', () => end(ok)(c)); c.on('error', fail)
 })
-/// One phone's line to another: tells when it has gone silent, and says only the newest of each thing when the line is slow.
-function wire(c, hear, gone) {
+/// One phone's line to another: tells when it has gone silent, and says only the newest of each thing when the line is slow. Beside it runs a quick way for
+/// a fight's thumbs, on which nothing waits for what was lost. It is agreed by its number, as PeerJS would take an announced one for its own, and
+/// used only towards those who have said that they have one, so older pages never notice.
+function wire(c, hear, gone, dash, met) {
   let heard = Date.now(), over = false; const late = new Map(), raw = m => { try { c.send(m) } catch {} }, full = () => c.dataChannel?.bufferedAmount > 16000
   const end = () => { if (over) return; over = true; clearInterval(beat); clearInterval(rest); c.close(); gone() }
-  const beat = setInterval(() => { if (Date.now() - heard > DEAD) end(); else if (!full()) raw({t: 'here'}) }, 1000)
+  let q; try { q = c.peerConnection.createDataChannel('quick', {negotiated: true, id: 9, ordered: false, maxRetransmits: 0}); q.binaryType = 'arraybuffer'; q.onmessage = e => { heard = Date.now(); if (l.peer && e.data instanceof ArrayBuffer) dash(l, new Uint8Array(e.data)) } } catch {}
+  const here = () => raw({t: 'here', me, key, quick: !!q})
+  const beat = setInterval(() => { if (Date.now() - heard > DEAD) end(); else if (!full()) here() }, 1000)
   const rest = setInterval(() => { for (const [k, m] of late) { if (full()) return; late.delete(k); raw(m) } }, 40)
-  c.on('data', m => { heard = Date.now(); if (!over && m && typeof m === 'object' && m.t !== 'here') hear(m) }); c.on('close', end); c.on('error', end)
-  return {send: m => { if (over) return; if (late.size || full()) { const k = m.room + ' ' + m.peer; late.delete(k); late.set(k, m) } else raw(m) }, end}
+  c.on('data', m => { heard = Date.now(); if (over || !m || typeof m !== 'object') return; if (m.t !== 'here') hear(m); else if (!l.peer && typeof m.me === 'string') { Object.assign(l, {peer: m.me, key: m.key, fast: m.quick}); met?.(l) } }); c.on('close', end); c.on('error', end)
+  const l = {peer: null, quick: b => { if (!l.fast || q?.readyState !== 'open' || q.bufferedAmount > 2000) return; try { q.send(b) } catch {} }, send: m => { if (over) return; if (late.size || full()) { const k = m.room + ' ' + m.peer; late.delete(k); late.set(k, m) } else raw(m) }, end}
+  here(); return l
 }
-/// What the holder of a room does for the others: remembers what each last said, and tells everyone else.
+/// What the holder of a room does for the others: remembers what each last said, and tells everyone else. `is`: whether a line is the one that speaks for someone there.
 function relay() {
   const rooms = new Map(), short = (s, n) => typeof s === 'string' && s.length > 0 && s.length <= n
   return send => {
     let who = null; const own = new Set(), tell = (room, m) => { for (const s of rooms.get(room)?.keys() ?? []) if (s !== send) s(m) }
     const leave = room => { const r = rooms.get(room); if (!r?.delete(send)) return; own.delete(room); tell(room, {t: 'gone', room, ...who}); if (!r.size) rooms.delete(room) }
-    return {gone() { for (const r of [...own]) leave(r) }, hear(m) {
+    return {is: (room, peer) => rooms.get(room)?.get(send)?.peer === peer, gone() { for (const r of [...own]) leave(r) }, hear(m) {
       if (!short(m.room, 48) || !short(m.peer, 20) || !short(m.by, 40)) return
       who ??= {peer: m.peer, by: m.by}; if (m.t === 'leave') return leave(m.room)
       if (m.t !== 'is' || !m.p || typeof m.p !== 'object' || !Number.isFinite(m.n) || own.size > 12 || JSON.stringify(m.p).length > 15000) return
@@ -51,7 +56,7 @@ function relay() {
 const groups = new Map()
 /// A room and the small ones inside it (`name-…`), which share its lines.
 function group(name) {
-  const rooms = new Map(); let out = null, stop = null, over = false, ending
+  const rooms = new Map(), lines = new Set(), quicks = new Set(), dash = (l, b) => { for (const f of quicks) f(l.peer, b) }; let out = null, stop = null, over = false, ending
   const hear = m => rooms.get(m.room)?.heard(m), hello = () => { for (const r of rooms.values()) r.say() }
   const lost = () => { if (!stop) return; stop = out = null; g.held = false; for (const r of rooms.values()) r.alone(); if (!over) nap(200 + Math.random() * 1300).then(enter) }
   async function enter() {
@@ -59,20 +64,20 @@ function group(name) {
       try {
         if (name === 'lobby' && document.hidden) throw {type: 'unavailable-id'}   // a phone put away answers nobody, so it must not hold the name
         const p = await named(HERE + name); if (over) { p.destroy(); return }
-        const port = relay(), lines = new Set(), self = port(hear); out = self.hear
+        const port = relay(), self = port(hear); out = self.hear
         g.held = true; stop = () => { all.delete(p); for (const l of lines) l.end(); p.destroy() }
-        p.on('connection', c => c.on('open', () => { const to = port(m => l.send(m)), l = wire(c, to.hear, () => { lines.delete(l); to.gone() }); lines.add(l) }))
+        p.on('connection', c => c.on('open', () => { const to = port(m => l.send(m)), l = wire(c, to.hear, () => { lines.delete(l); to.gone() }, (l, b) => to.is(name, l.peer) && dash(l, b), n => { for (const o of lines) if (o !== n && o.peer === n.peer && o.key === n.key) o.end() }); lines.add(l) }))
         p.on('close', lost); p.on('error', e => { if (e.type === 'unavailable-id') stop?.() }); return hello()   // someone took over while this phone slept
       } catch (e) { if (e.type !== 'unavailable-id') { await nap(2000); continue } }
       try {
         const c = await reach(HERE + name); if (over) return c.close()
-        const l = wire(c, hear, lost); out = l.send; stop = l.end; g.blocked = false
+        const l = wire(c, hear, () => { lines.delete(l); lost() }, dash); lines.add(l); out = l.send; stop = l.end; g.blocked = false
         nap(DEAD + 2000).then(() => out === l.send && hello())   // after a change of network the holder may still have our old line, and hears the new one only once that is dead
         return hello()
       } catch (e) { g.blocked = e.blocked; await nap(document.hidden ? 5000 : 300 + Math.random() * 1200) }
     }
   }
-  const g = {name, rooms, enter, send: m => out?.(m), up: () => !!out, letGo() { if (g.held) stop?.() }, keep() { clearTimeout(ending) }, rest() { if (rooms.size) return; ending = setTimeout(() => { over = true; groups.delete(name); stop?.() }, 1000) }}   // the last words go out first
+  const g = {name, rooms, enter, quicks, quick(peer, b) { for (const l of lines) if (l.peer === peer) l.quick(b) }, send: m => out?.(m), up: () => !!out, letGo() { if (g.held) stop?.() }, keep() { clearTimeout(ending) }, rest() { if (rooms.size) return; ending = setTimeout(() => { over = true; groups.delete(name); stop?.() }, 1000) }}   // the last words go out first
   groups.set(name, g); return g
 }
 function room(g, name) {
@@ -81,6 +86,7 @@ function room(g, name) {
   const changed = () => { snap = Object.freeze([...people.values()]); if (due) return; due = true; queueMicrotask(() => { due = false; for (const f of [...on]) f({peers: snap}) }) }; changed()
   const r = {name, peers: () => snap, connected: () => true, onPeers: f => { on.add(f); queueMicrotask(() => on.has(f) && f({peers: snap})); return () => on.delete(f) },
     async presence(patch) { const p = {...people.get(me).presence, ...patch}; for (const k in p) if (p[k] === null) delete p[k]; people.set(me, self(p)); changed(); if (document.hidden) r.say(); else wait ||= setTimeout(r.say, 30) },
+    quick: g.quick, onQuick: f => { g.quicks.add(f); return () => g.quicks.delete(f) },   // bytes straight to one of the others, when there is a line to them: may be lost, or come out of turn
     async leave() { if (!g.rooms.delete(name)) return; clearTimeout(wait); on.clear(); g.send({t: 'leave', room: name, peer: me, by}); g.rest() },
     say() { clearTimeout(wait); wait = 0; g.send({t: 'is', room: name, peer: me, by, p: people.get(me).presence, n: ++n}) },
     alone() { for (const k of people.keys()) if (k !== me) people.delete(k); newest.clear(); changed() },

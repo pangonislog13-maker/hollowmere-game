@@ -59,7 +59,7 @@ const SCRIPTS = [
   // Pollen, leaves, marsh lights, snow or embers, whichever the rules say this place has, in a box that goes with the eye: `motes` in Grain.swift, with fewer.
   s => {
     if (!s.air) return; const [size, fall, c] = s.air, t = s.time, [ex, ey, ez] = s.eye, [fx, fz] = s.ahead
-    for (let i = 0; i < 130; i++) {
+    for (let i = 0, n = 130 - 90 * s.lod; i < n; i++) {
       const a = part(i, 0.8191725), b = part(i, 0.6710436), e = part(i, 0.5497005), x = wrap(a * 22 + t * 0.5 * s.mood[0] + 0.5 * Math.sin(t * 0.7 + b * 40) - ex, 22), z = wrap(e * 22 + t * 0.18 + 0.5 * Math.cos(t * 0.6 + e * 40) - ez, 22); if (x * fx + z * fz < 1.5) continue
       const turn = t * 1.7 + a * 60, p = Math.cos(turn), q = Math.sin(turn); s.card(ex + x, ey + wrap(b * 11 - t * fall * (0.7 + 0.6 * a) + 0.25 * Math.sin(t * 0.9 + a * 50) - ey, 11), ez + z, c, SOLID, size * (0.6 + 0.8 * e), [p, q, -q * 0.5, p * 0.5, -p, -q, q * 0.5, -p * 0.5])
     }
@@ -92,19 +92,25 @@ const SCRIPTS = [
 // How far each size of the ground's squares reaches, from where on they turn into the next (no corner of a smaller square may lie beyond that), the corners of a piece's squares by how many it has on each side, and the swell of water.
 const ENDS = [7, 15, 29, 50, 1e9], TURNS = [4.6, 13.3, 27.6, 42.9, 1e9], QUADS = [2, 4, 8].map(n => Uint16Array.from({length: n * n * 5}, (_, k) => (k / 5 | 0) + (k / 5 / n | 0) + [0, 1, n + 2, n + 1, 0][k % 5])), FOUR = [[-1, -1], [1, -1], [-1, 1], [1, 1]], WET = 240, SWELL = Uint8Array.from({length: 64}, (_, i) => Math.round(1.5 + 1.5 * Math.sin(i / 32 * Math.PI)))
 
+const SIZES = [130, 90, 25]   // dots a metre below which a fighter's next plainer shape will do
+
 /// Draws an upright slice of the picture, dot by dot. A convex shape has one run of dots on each line, and filling a run is a single call into the browser's own code: that is what makes this fast without a compiler.
 class Slice {
-  constructor() { this.x = new Float64Array(4096); this.y = new Float64Array(4096); this.keys = new Float64Array(16384); this.z = new Float64Array(4096); this.turn = new Uint16Array(256); this.lines = new Int32Array(81); this.grow(8192); this.nv = this.many = 0; this.items = []; this.bend = new Int16Array(2048); this.lit = new Map(); this.shapes = []; this.key = '' }
+  constructor() { this.x = new Float64Array(4096); this.y = new Float64Array(4096); this.keys = new Float64Array(16384); this.z = new Float64Array(4096); this.turn = new Uint16Array(256); this.lines = new Int32Array(81); this.grow(8192); this.nv = this.many = 0; this.items = []; this.bend = new Int16Array(2048); this.lit = new Map(); this.shapes = []; this.key = ''; this.row = new Uint32Array(4096); this.levels = new Map() }
   grow(n) { this.order = new Float64Array(n); this.corners = new Uint16Array(n * 3); this.dye = new Uint32Array(n) }
   /// What is told once: the shapes of all fighters, a land, or one more shape.
-  hear(m) { if (m.bodies) readBodies(m.bodies, this.shapes); else if (m.land) { this.land = readLand(m.land); this.mood = MOODS[(m.no ?? 0) % 3]; this.back = null } else this.shapes[m.id] = m.shape }
+  hear(m) { if (m.bodies) readBodies(m.bodies, this.shapes); else if (m.land) { this.levels.clear(); this.land = readLand(m.land); this.mood = MOODS[(m.no ?? 0) % 3]; this.back = null } else this.shapes[m.id] = m.shape }
   /// Dots a to b of the picture, over what is there.
   mix(a, b, c, how) {
     const px = this.signed, under = this.under   // as signed numbers, which the interpreter reads without a detour; where the front is still empty, what lies behind it shines through
-    if (how === DARK) for (; a < b; a++) { const p = px[a] || under[a]; px[a] = p - (p >>> 2 & 0x3f3f3f) - (p >>> 3 & 0x1f1f1f) }
-    else if (how === HALF) for (; a < b; a++) px[a] = ((px[a] || under[a]) >>> 1 & 0x7f7f7f) + c
-    else if (how === QUARTER) for (; a < b; a++) { const p = px[a] || under[a]; px[a] = p - (p >>> 2 & 0x3f3f3f) + c }
-    else for (; a < b; a++) { const p = px[a] || under[a], s = (p & 0x7f7f7f) + c, over = p & s & 0x808080; px[a] = s | p & 0xff808080 | over - (over >>> 7) }   // three sums at once, each held at 255
+    while (a < b) {
+      const q = px[a], p = q || under[a], from = a++; let now; while (a < b && px[a] === q && (q || under[a] === p)) a++   // neighbours are mostly alike
+      if (how === DARK) now = p - (p >>> 2 & 0x3f3f3f) - (p >>> 3 & 0x1f1f1f)
+      else if (how === HALF) now = (p >>> 1 & 0x7f7f7f) + c
+      else if (how === QUARTER) now = p - (p >>> 2 & 0x3f3f3f) + c
+      else { const s = (p & 0x7f7f7f) + c, over = p & s & 0x808080; now = s | p & 0xff808080 | over - (over >>> 7) }   // three sums at once, each held at 255
+      if (a - from > 1) px.fill(now, from, a); else px[from] = now
+    }
   }
   /// A convex shape: the corners f[from] to f[to - 1], in order. Both its sides are followed down from the top. `more`: lines added at the foot, where the next shape might leave a crack.
   poly(f, from, to, c, how, more) {
@@ -137,19 +143,19 @@ class Slice {
     if (table[i]) return table[i]
     const f = mist / FOGS, l = own ? 1.1 : 0.42 + 0.98 * light / (TONES - 1), s = this.sky; return table[i] = dye([0, 1, 2].map(m => (c[m] * l * (own ? 1 : [1, 0.97, 0.9][m] * light / 3 + [0.95, 1, 1.12][m] * (1 - light / 3))) * (1 - f) + s[m] * f))
   }
-  /// One picture, as Painter.render packs it: this slice is `w` dots wide from `x0` on.
+  /// One picture, as Painter.render packs it: this slice is `w` dots wide from `x0` on. A dot may be higher than wide, `oval` times.
   paint(m) {
-    const {V, eye, sky, w, h} = m; this.V = V; this.eye = eye; this.sky = sky; this.px = m.back = new Uint32Array(m.buf, 0, w * h); this.signed = new Int32Array(m.buf, 0, w * h); this.w = w; this.h = h; this.tall = m.tall ?? h; this.under = this.signed; this.whole = m.whole; this.x0 = m.x0; this.sun = m.sun; this.hero = m.hero; this.time = m.time ?? 0; this.air = m.air; this.fires = m.fires ?? []
+    const {V, eye, sky, w, h} = m; this.V = V; this.eye = eye; this.sky = sky; this.px = m.back = new Uint32Array(m.buf, 0, w * h); this.signed = new Int32Array(m.buf, 0, w * h); this.w = w; this.h = h; this.tall = m.tall ?? h; this.under = this.signed; this.whole = m.whole; this.x0 = m.x0; this.sun = m.sun; this.hero = m.hero; this.time = m.time ?? 0; this.air = m.air; this.lod = Math.min(1, Math.max(0, m.lod ?? 0)); this.fires = m.fires ?? []
     this.fx = m.P[0] * m.whole / 2; this.fy = m.P[1] * this.tall / 2; this.cx = m.whole / 2 * (1 - m.P[2]) - m.x0; this.cy = h / 2; this.items.length = this.count = this.spent = this.polys = 0; this.round = (this.round ?? 0) + 1
     if (this.land && this.round % 200 === 0) for (const l of this.land.groups) for (const o of l) if (o.kept?.last < this.round - 400) o.kept = null
-    const key = sky.map(v => Math.round(v * 24)).join(); if (key !== this.key) { this.key = key; this.back = null }
+    this.oval = this.fx / this.fy; const key = sky.map(v => Math.round(v * 24)).join(); if (key !== this.key) { this.key = key; this.back = null }
     this.left = this.cx / this.fx; this.right = (w - this.cx) / this.fx; this.sideL = Math.hypot(1, this.left); this.sideR = Math.hypot(1, this.right); this.sideY = Math.hypot(1, h / 2 / this.fy)
-    const ax = -V[2], az = -V[10], al = Math.hypot(ax, az) || 1; this.ahead = [ax / al, az / al]
+    const ax = -V[2], az = -V[10], al = Math.hypot(ax, az) || 1; { const was = this.ahead ?? [ax / al, az / al]; this.ahead = [ax / al, az / al]; this.ease = (1 + Math.min(1.5, 12 * Math.abs(was[0] * this.ahead[1] - was[1] * this.ahead[0]))) * (1 + this.lod) }   // how much may be off: more while the view turns, as the eye cannot follow then
     if (m.plain) return this.px.fill(dye(m.plain))
     this.old = []; this.crowd = new Map(); this.split = m.split ?? -99; this.lies = false; this.heaven(); if (this.land) { this.ground(); this.lies = true; this.tufts(); for (const f of SCRIPTS) f(this) }
     this.lies = true; for (const f of m.feet) this.shade(...f); this.lies = false
     this.lit.clear(); for (let i = 0; i < m.things.length; i += 20) if (m.things[i] === 2) this.warm(m.things.subarray(i + 3, i + 19))
-    for (let i = 0; i < m.things.length; i += 20) this.take(m.things[i], m.things[i + 1], m.things[i + 2] > 0, m.things.subarray(i + 3, i + 19), m.things[i + 19]); for (const b of this.crowd.values()) if (b.parts.length) this.add(b.far / b.n, {draw: () => this.body(b.parts), X: (b.x0 + b.x1) / 2, Y: (b.y0 + b.y1) / 2, R: Math.max(b.x1 - b.x0, b.y1 - b.y0) / 2})
+    for (let i = 0; i < m.things.length; i += 20) this.take(m.things[i], m.things[i + 1], m.things[i + 2] > 0, m.things.subarray(i + 3, i + 19), m.things[i + 19]); for (const [who, b] of this.crowd) { b.level = this.level(who, b); if (b.parts.length) this.add(b.far / b.n, {draw: () => this.body(b.parts, b.level), X: (b.x0 + b.x1) / 2, Y: (b.y0 + b.y1) / 2, R: Math.max(b.x1 - b.x0, b.y1 - b.y0) / 2}) }
     if (m.trail.length) this.trail(m.trail); this.dots(m.dots, m.dyes, m.fly)
     const keys = this.keys.subarray(0, this.count).sort(), seen = []; this.bare()
     for (let i = 0; i < keys.length; i++) { const it = this.items[keys[i] % 1 * 16384 + 0.5 | 0]; if (!it.R || !this.behind(it)) seen.push(it) } this.choose()
@@ -172,10 +178,10 @@ class Slice {
     const back = this.back, air = r => back[r + 0.5 > line ? 64 + Math.min(16, (r - line) / tall * 80 | 0) : Math.min(63, (line - r) / tall / 0.9 * 64 | 0)]
     for (let r = 0; r < h; r++) px.fill(air(r), r * w, r * w + w)
     const n = this.sun, z = V[2] * n[0] + V[6] * n[1] + V[10] * n[2]
-    if (z < -0.1) for (const [q, k] of [[0.10, 1], [0.05, 2]]) this.disc(cx + (V[0] * n[0] + V[4] * n[1] + V[8] * n[2]) / -z * fx, this.cy - (V[1] * n[0] + V[5] * n[1] + V[9] * n[2]) / -z * fy, q * tall, q * tall, (a, b, r) => { let c = air(r); for (let i = 0; i < k; i++) c += ~c >>> 2 & 0x3f3f3f; px.fill(c, a, b) })
+    if (z < -0.1) for (const [q, k] of [[0.10, 1], [0.05, 2]]) this.disc(cx + (V[0] * n[0] + V[4] * n[1] + V[8] * n[2]) / -z * fx, this.cy - (V[1] * n[0] + V[5] * n[1] + V[9] * n[2]) / -z * fy, q * tall * this.oval, q * tall, (a, b, r) => { let c = air(r); for (let i = 0; i < k; i++) c += ~c >>> 2 & 0x3f3f3f; px.fill(c, a, b) })
     const yaw = Math.atan2(-V[2], -V[10]), white = (a, b, r) => px.fill((air(r) >>> 1 & 0x7f7f7f) + 0xff7f7f7f, a, b)
     for (let i = 0; i < 9; i++) { let a = (i * 0.698 + i % 2 * 0.3 + this.time * (0.004 + i % 3 * 0.001) - yaw) % (2 * Math.PI); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; if (Math.abs(a) > 1.1) continue
-      const x = cx - Math.tan(a) * fx, y = line - (0.30 + i * 7 % 5 * 0.07) * fy, r = (0.05 + i % 3 * 0.015) * fy; for (const [dx, k] of [[-1.7, 0.6], [-0.6, 1], [0.7, 0.85], [1.8, 0.5]]) this.disc(x + dx * r, y, r * k * 1.6, r * k * 0.5, white) }
+      const x = cx - Math.tan(a) * fx, y = line - (0.30 + i * 7 % 5 * 0.07) * fy, r = (0.05 + i % 3 * 0.015) * fy; for (const [dx, k] of [[-1.7, 0.6], [-0.6, 1], [0.7, 0.85], [1.8, 0.5]]) this.disc(x + dx * r * this.oval, y, r * k * 1.6 * this.oval, r * k * 0.5, white) }
     if (line < -h * 0.3) return
     for (const [a, high] of [[0.32, a => 2.3 + 0.9 * Math.sin(a * 3 + 1) + 0.5 * Math.sin(a * 7)], [0.2, a => 1.3 + 0.8 * Math.sin(a * 4 + 3) + 0.4 * Math.sin(a * 9 + 2)]]) {
       const c = dye(s.map((v, m) => v * (1 - a) + [0.12, 0.20, 0.34][m] * a)), step = this.whole / 24; Y[2] = Y[3] = line + 2
@@ -186,13 +192,17 @@ class Slice {
   take(kind, id, own, M, who) {
     if (kind === 2) return this.add(this.depth(M[12], M[13], M[14]), {draw: () => this.fire(M)})
     const s = this.shapes[id]; if (kind === 1) return this.gleam(s, M)
-    const [x, y, z] = s.mid, X = M[0] * x + M[4] * y + M[8] * z + M[12], Y = M[1] * x + M[5] * y + M[9] * z + M[13], Z = M[2] * x + M[6] * y + M[10] * z + M[14], d = this.sees(X, Y, Z, s.r * Math.hypot(M[0], M[1], M[2])), b = this.crowd.get(who) ?? this.crowd.set(who, {far: 0, n: 0, parts: [], x0: 9e9, x1: -9e9, y0: 9e9, y1: -9e9}).get(who); b.n++; b.far += (X - this.eye[0]) * this.ahead[0] + (Z - this.eye[2]) * this.ahead[1]; if (d === undefined || s.r * this.fy < d || this.land && !own && this.hidden(X, Y + s.r, Z, s.r)) return
-    const a = this.at(X, Y, Z), q = a ? s.r * Math.hypot(M[0], M[1], M[2]) * this.fy / Math.max(0.1, a[2] - s.r) : 9e9; if (a) { b.x0 = Math.min(b.x0, a[0] - q); b.x1 = Math.max(b.x1, a[0] + q); b.y0 = Math.min(b.y0, a[1] - q); b.y1 = Math.max(b.y1, a[1] + q) } else { b.x0 = b.y0 = -9e9; b.x1 = b.y1 = 9e9 } b.parts.push({s, M, d, own})
+    const [x, y, z] = s.mid, X = M[0] * x + M[4] * y + M[8] * z + M[12], Y = M[1] * x + M[5] * y + M[9] * z + M[13], Z = M[2] * x + M[6] * y + M[10] * z + M[14], d = this.sees(X, Y, Z, s.r * Math.hypot(M[0], M[1], M[2])), b = this.crowd.get(who) ?? this.crowd.set(who, {far: 0, n: 0, size: Math.hypot(M[0], M[1], M[2]), parts: [], x0: 9e9, x1: -9e9, y0: 9e9, y1: -9e9}).get(who); b.n++; b.far += (X - this.eye[0]) * this.ahead[0] + (Z - this.eye[2]) * this.ahead[1]; if (d === undefined || s.r * this.fy < d || this.land && !own && this.hidden(X, Y + s.r, Z, s.r)) return
+    const a = this.at(X, Y, Z), q = a ? s.r * Math.hypot(M[0], M[1], M[2]) * this.fx / Math.max(0.1, a[2] - s.r) : 9e9; if (a) { b.x0 = Math.min(b.x0, a[0] - q); b.x1 = Math.max(b.x1, a[0] + q); b.y0 = Math.min(b.y0, a[1] - q); b.y1 = Math.max(b.y1, a[1] + q) } else { b.x0 = b.y0 = -9e9; b.x1 = b.y1 = 9e9 } b.parts.push({s, M, d, own})
   }
-  body(parts) {
+  /// Which of a fighter's shapes to show, 0 the finest, by how many dots a metre of him takes up. He keeps the one he has until he is a tenth beyond its end. The hero, always in view and near, has the second at least: those after it lose hair and feet.
+  level(who, {far, n, size}) {
+    const dots = this.fy * size / Math.max(0.1, far / n) / (1 + this.lod), had = this.levels.get(who) ?? 0, most = who === this.hero?.who ? 1 : SIZES.length; let l = 0; while (l < most && dots < SIZES[l] * (had > l ? 1.1 : 0.9)) l++; this.levels.set(who, l); return l
+  }
+  body(parts, level) {
     const V = this.V, sun = this.sun, turn = this.turn
     for (const {s, M, d, own} of parts) {
-      const o = s.far && d > 7 * Math.hypot(M[0], M[1], M[2]) ? s.far : s; if (o.raw) unpack(o); const K = new Float64Array(12); for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) K[c * 3 + r] = V[r] * M[c * 4] + V[r + 4] * M[c * 4 + 1] + V[r + 8] * M[c * 4 + 2] + (c > 2 ? V[r + 12] : 0)
+      const o = s.all?.[Math.min(level, s.all.length - 1)] ?? s; if (o.raw) unpack(o); const K = new Float64Array(12); for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) K[c * 3 + r] = V[r] * M[c * 4] + V[r + 4] * M[c * 4 + 1] + V[r + 8] * M[c * 4 + 2] + (c > 2 ? V[r + 12] : 0)
       const l = Math.hypot(M[0], M[1], M[2]) || 1, a = (sun[0] * M[0] + sun[1] * M[1] + sun[2] * M[2]) / l, b = (sun[0] * M[4] + sun[1] * M[5] + sun[2] * M[6]) / l, e = (sun[0] * M[8] + sun[1] * M[9] + sun[2] * M[10]) / l, ua = M[1] / l * 0.18, ub = M[5] / l * 0.18, ue = M[9] / l * 0.18
       // Sunlight and the sky's, for each of the 256 ways a triangle can look that this part has.
       const ways = o.ways ??= Uint8Array.from(new Set(o.n)); for (let j = 0; j < ways.length; j++) { const i = ways[j], k = i * 3, x = WAYS[k], y = WAYS[k + 1], z = WAYS[k + 2], q = a * x + b * y + e * z; turn[i] = own ? LIGHTS << 8 : ((q > 0 ? q * 0.72 : 0) + ua * x + ub * y + ue * z + 0.2) * 30 << 8 }
@@ -228,6 +238,7 @@ class Slice {
   ground() {
     if (this.land.plots.size > 4000) this.land.plots.clear()   // 10 MB
     const L = this.land, [ex, ey, ez] = this.eye, half = L.half, hero = this.hero, gap = (x, z, r) => Math.hypot(Math.max(0, Math.abs(x - ex) - r), Math.max(0, Math.abs(z - ez) - r))
+    const {lod} = this, least = o => 1.5 + (o.r < 1 ? 5 : 1.5) * lod   // how many dots across what is drawn at all must be
     const lay = (level, x, z, r) => {
       const s = 0.5 * 2 ** level, it = level << 24 | 2 * r / s << 20 | (z + half - r) / s << 10 | (x + half - r) / s, o = L.plots.get(it) ?? L.plot(it); if (this.sees(x, o.y, z, o.r) === undefined || this.hidden(x, o.top, z, o.r)) return
       this.add((x - ex) * this.ahead[0] + (z - ez) * this.ahead[1] + r * 1.42 + 0.7, it)
@@ -236,12 +247,12 @@ class Slice {
       const x = bx * 16 - half + 8, z = bz * 16 - half + 8, block = bz * 20 + bx, far = Math.hypot(x - ex, z - ez); if (far > FAR + 11) continue
       const y = L.mids[block], r = L.reach[block]; if (this.sees(x, y, z, r) === undefined) continue
       const d = gap(x, z, 8); if (d >= ENDS[2]) lay(d < ENDS[3] ? 3 : 4, x, z, 8)
-      else for (const [i, j] of FOUR) { const X = x + i * 4, Z = z + j * 4, d = gap(X, Z, 4); if (d >= ENDS[0]) lay(d < ENDS[1] ? 1 : d < ENDS[2] ? 2 : 3, X, Z, 4); else for (const [i, j] of FOUR) lay(gap(X + i * 2, Z + j * 2, 2) < ENDS[0] ? 0 : 1, X + i * 2, Z + j * 2, 2) }
+      else for (const [i, j] of FOUR) { const X = x + i * 4, Z = z + j * 4, d = gap(X, Z, 4); if (d >= ENDS[0]) lay(d < ENDS[1] ? 1 : d < ENDS[2] ? 2 : 3, X, Z, 4); else for (const [i, j] of FOUR) lay(gap(X + i * 2, Z + j * 2, 2) < ENDS[0] && lod < 0.5 ? 0 : 1, X + i * 2, Z + j * 2, 2) }
       for (const o of L.groups[block]) {
-        const [x, y, z] = o.mid, d = this.sees(x, y, z, o.r); if (d === undefined || o.r * this.fy < d * 1.5 || this.hidden(x, this.top(o), z, o.r)) continue
+        const [x, y, z] = o.mid, d = this.sees(x, y, z, o.r); if (d === undefined || o.r * this.fy < d * least(o) || this.hidden(x, this.top(o), z, o.r)) continue
         let fade = false; if (hero && d < hero.d) { const t = d / hero.d, V = this.V; fade = Math.hypot(V[0] * x + V[4] * y + V[8] * z + V[12] - hero.x * t, V[1] * x + V[5] * y + V[9] * z + V[13] - hero.y * t) < o.r * 0.9 + 0.3 }
         if (fade && o.r * this.fy > d * this.tall * 0.6) continue   // over most of the picture even a veil is in the way
-        this.polys += o.c.length; this.add((x - ex) * this.ahead[0] + (z - ez) * this.ahead[1], this.look(o, d, fade))
+        this.polys += o.c.length; const it = this.look(o, d, fade); if (lod) it.grown = Math.min(1, (o.r * this.fy / d / least(o) - 1) * 4); this.add((x - ex) * this.ahead[0] + (z - ez) * this.ahead[1], it)
       }
     }
   }
@@ -280,7 +291,7 @@ class Slice {
       for (let part = 0; part < 2; part++) {
         const till = part || bend > end ? end : bend; if (r >= till) continue
         const side = part ? (xe - xb) / (ye - yb) : (xb - xa) / (yb - ya); let l = part ? xb + side * (r + 0.5 - yb) : xa + side * (r + 0.5 - ya), g = x, dl = side, dg = long; x += long * (till - r); if (right) { const t = l; l = g; g = t; dl = long; dg = side }
-        if (whole) for (; r < till; r++, at += w, l += dl, g += dg) { let i = at + l | 0; const n = at + g | 0; if (n - i > 4) px.fill(v, i, n + 1); else do px[i] = v; while (++i <= n) }
+        if (whole) { l += at; g += at + 1; at += (till - r) * w; dl += w; dg += w; for (; r < till; r++) { px.fill(v, l, g); l += dl; g += dg } }   // a call costs as much as two dots by hand
         else for (; r < till; r++, at += w, l += dl, g += dg) if (g >= 0 && l < w && !(how === VEIL && r & 3)) px.fill(v, at + (l < 0 ? 0 : l | 0), at + (g >= w ? w : (g | 0) + 1))
       }
     }
@@ -296,38 +307,62 @@ class Slice {
     const V = this.V, K = [V[0], V[1], V[2], V[4], V[5], V[6], V[8], V[9], V[10], V[12], V[13], V[14]]; this.load(o, K, this.plainInk(d), null, lean); this.flush(how)
   }
   /// How something that stands on the land lies before the eye now, and by how many times what one hardly sees its old picture is off at worst. With no picture that is 99.
+  /// `keep` puts it down `q` times as wide, `p` times as high and leaning by `skew` dots a line. With that a turn alone hardly makes a picture old, as things look wider and lean over towards the edges of the view.
+  /// What is left is that level lines tilt, that what is nearer in it grows faster than the rest, and its other sides.
   look(o, d, fade) {
-    const V = this.V, [x, y, z] = o.mid, k = this.fy / d, s = o.kept, lean = o.soft ? this.wind(x, z) * Math.sqrt(o.r) * 0.06 : 0, it = {kept: o, d, fade, k, lean, push: Math.abs(lean * k), R: Math.ceil(o.r * this.fy / Math.max(d, 0.1)) + 2, X: this.cx + (V[0] * x + V[4] * y + V[8] * z + V[12]) / d * this.fx, Y: this.cy - (V[1] * x + V[5] * y + V[9] * z + V[13]) / d * this.fy, ax: (this.eye[0] - x) / d, ay: (this.eye[1] - y) / d, az: (this.eye[2] - z) / d, off: -1, anew: false}
-    if (d < o.r * 1.2 || it.R > this.tall * 0.8) { it.R = undefined; return it }   // around or right before the eye: it may reach anywhere
-    it.off = !s || s.key !== this.key ? 99 : it.R * Math.max(Math.abs(k / s.k - 1), Math.hypot(it.ax - s.ax, it.ay - s.ay, it.az - s.az) * 0.6, Math.hypot(it.X + this.x0 - s.X, it.Y - this.cy - s.Y) / this.whole * 0.3) / 2.5
+    const V = this.V, [x, y, z] = o.mid, s = o.kept, lean = o.soft ? this.wind(x, z) * Math.sqrt(o.r) * 0.06 : 0, u = (V[0] * x + V[4] * y + V[8] * z + V[12]) / d, v = (V[1] * x + V[5] * y + V[9] * z + V[13]) / d, long = Math.sqrt(1 + u * u + v * v), far = d * long, gust = Math.abs(lean * this.fx / d)
+    // How a small thing at (u, v) that faces the eye lies in a picture whose eye looks down by an angle: to where one step to its right (a, b) and one up (c, e) lead.
+    const cos = V[5], sin = -V[6], g = cos - sin * v, k = 1 / d / Math.sqrt(g * g + u * u), kx = this.fx * k, ky = this.fy * k, a = (g + cos * u * u) * kx, b = u * (sin + cos * v) * ky, c = -u * sin * long * kx, e = g * long * ky
+    const it = {kept: o, d, fade, a, b, c, e, q: 1, p: 1, skew: 0, grown: 1, far, lean, gust, push: gust, R: Math.ceil(o.r * this.fx / Math.max(d, 0.1)) + 2, X: this.cx + u * this.fx, Y: this.cy - v * this.fy, ax: (this.eye[0] - x) / far, ay: (this.eye[1] - y) / far, az: (this.eye[2] - z) / far, off: -1, anew: false}
+    if (d < o.r * 1.2 || it.R > this.tall * this.oval * 0.8) { it.R = undefined; return it }   // around or right before the eye: it may reach anywhere
+    if (!s) { it.off = 99; return it }
+    const all = s.a * s.e - s.b * s.c, q = it.q = (a * s.e - c * s.b) / all, p = it.p = (e * s.a - b * s.c) / all, tilt = (b * s.e - e * s.b) / all; it.skew = (a * s.c - c * s.a) / all / p; it.push += Math.abs(it.skew) * it.R
+    it.off = Math.max(Math.abs(q - 1) * 2.5, Math.abs(p - 1) * 2.5, it.R / 2.5 / this.ease * Math.max(Math.abs(far / s.far - 1) * o.r / d, Math.hypot(it.ax - s.ax, it.ay - s.ay, it.az - s.az) * 0.6), it.R / 1.5 * Math.abs(tilt))   // tilted, the parts of a fence would stand like stairs
+    if (s.key !== this.key) it.off = Math.max(it.off, 1.6)   // from one country to the next the sky changes a dozen times: its tint in the mist can wait, and all at once would take longer than a picture may
     return it
   }
+  /// What to remember of a picture made now.
+  mark({kept, a, b, c, e, far, ax, ay, az, X, Y}) { return kept.kept = {runs: null, a, b, c, e, far, ax, ay, az, X: X + this.x0, Y: Y - this.cy, key: this.key, born: this.round, last: this.round} }
   /// An empty map of what is covered. Each of its lines ends with a gap, so a search always ends there.
   bare() { const n = (this.w + 1) * Math.ceil(this.h / 8); if (this.full?.length === n) this.full.fill(0); else this.full = new Uint8Array(n) }
   /// Asked from near to far: whether nothing shows of what lies in a square of the picture, as nearer things cover it on every eighth line. If something does and it is large, it covers what comes next.
   behind(it) {
     const {X, Y, R, off, kept: o, fade, push = 0} = it, {w, h, full} = this, W = w + 1, a = Math.max(0, Math.floor(X - R - push)), b = Math.min(w, Math.ceil(X + R + push)), end = Math.min(h, Y + R) / 8; let k = Math.max(0, Math.ceil((Y - R) / 8)); if (R > 4 && k < end && a < b) { for (; k < end && full.indexOf(0, k * W + a) >= k * W + b; k++); if (k >= end) return true }
-    if (off < 0 || !o) return false; const s = o.kept; if (off > 1 || !s.runs) this.old.push(it); if (it.front || fade || R < 40 || off > 1 || !s.runs) return false
-    const x = Math.round(X), y = Math.round(Y), rim = 2 + Math.ceil(push); for (const [r, from, n] of s.long) if (!(y + r & 7) && y + r >= 0 && y + r < h) { const a = Math.max(0, x + from + rim), b = Math.min(w, x + from + n - rim); if (a < b) full.fill(1, (y + r >> 3) * W + a, (y + r >> 3) * W + b) }
+    if (off < 0 || !o) return false; const s = o.kept; if (off > 1 || !s.runs || off > 0.35 && this.round - s.born > 9) this.old.push(it); if (it.front || fade || R < 40 || off > 1 || !s.runs) return false
+    const x = Math.round(X), y = Math.round(Y), rim = 2 + Math.ceil(push); for (const [i, from, n] of s.long) { const r = Math.round(i * it.p); if (y + r & 7 || y + r < 0 || y + r >= h) continue; const a = Math.max(0, x + from * it.q + rim | 0), b = Math.min(w, x + (from + n) * it.q - rim | 0); if (a < b) full.fill(1, (y + r >> 3) * W + a, (y + r >> 3) * W + b) }
     return false
   }
   /// Which old pictures are drawn anew this time: those most off first, as far as the time goes.
   choose() {
-    let left = 4000; for (const it of this.old.sort((a, b) => b.off - a.off)) if (left > 0 || it.off > 4 || !it.kept.kept.runs) { it.anew = true; left -= it.kept.c.length }
+    let left = 4000 - 2500 * this.lod; for (const it of this.old.sort((a, b) => b.off - a.off)) if (it.off > 4 || !it.kept.kept.runs || left > (it.off > 1 ? 0 : 3600)) { it.anew = true; left -= it.kept.c.length }   // one that is good enough yet only when there is little else to do
   }
   /// What stands on the land is drawn in full now and then, and in between that picture is put down again: it costs the same however many triangles it has.
   keep(it) {
-    const {kept: o, d, fade, anew, off, R, X, Y, k, ax, ay, az, lean, push} = it; let s = o.kept; if (off < 0) return this.mesh(o, d, fade ? VEIL : SOLID, lean)
+    const {kept: o, d, fade, anew, off, R, X, Y, lean, gust} = it; let s = o.kept; if (off < 0) return this.mesh(o, d, fade ? VEIL : SOLID, lean)
     if (anew) {
-      const seen = {runs: null, k, ax, ay, az, X: X + this.x0, Y: Y - this.cy, key: this.key, born: this.round, last: this.round}; o.kept = seen
-      if (off < 99 && off > (this.round - s.born) * 0.4) return this.mesh(o, d, fade ? VEIL : SOLID, lean)   // would be old again at once
-      this.shoot(o, d, seen, R, X, Y); s = seen
+      const born = s?.born; s = this.mark(it); it.q = it.p = 1; it.skew = 0; it.push = gust
+      if (off < 99 && off > (this.round - born) * 0.4) return this.mesh(o, d, fade ? VEIL : SOLID, lean)   // would be old again at once
+      this.shoot(o, d, s, R, X, Y)
     }
-    s.last = this.round; const {runs, rows, from} = s, w = this.w, h = this.h, px = this.px, x0 = Math.round(X), y0 = Math.round(Y), n = runs.length, bend = push < 0.5 ? CALM : this.bend, wide = s.wide + Math.ceil(push)
+    s.last = this.round; const {runs, rows, from} = s, {grown, skew, push} = it, q = it.q * grown, p = it.p * grown, w = this.w, h = this.h, px = this.px, x0 = Math.round(X), y0 = Math.round(Y + (1 - grown) * R / this.oval), n = runs.length, bend = push < 0.5 ? CALM : this.bend, high = Math.ceil(s.wide * Math.max(1, p)), wide = Math.ceil(s.wide * Math.max(1, q)) + Math.ceil(push * 1.25), all = !fade && x0 >= wide && x0 + wide <= w && y0 >= high && y0 + high <= h
     // Each row goes aside by the square of its height, in whole dots: the same number for a run of rows.
-    if (push >= 0.5) { bend.fill(0); for (let j = 1; j - 0.5 <= push; j++) bend.fill(lean < 0 ? -j : j, 0, Math.max(0, Math.round(1024 + R - 2 * R * Math.sqrt((j - 0.5) / push)))) }
-    if (!fade && x0 >= wide && x0 + wide <= w && y0 >= s.wide && y0 + s.wide <= h) for (let i = 0, at = y0 * w + x0; i < n; i++) px.set(runs[i], at + rows[i] * w + from[i] + bend[rows[i] + 1024])
+    if (push >= 0.5) { bend.fill(0); for (let j = 1; j - 0.5 <= gust; j++) bend.fill(lean < 0 ? -j : j, 0, Math.max(0, Math.round(1024 + (R - 2 * R * Math.sqrt((j - 0.5) / gust)) / this.oval))); if (Math.abs(skew) * R >= 0.5) for (let t = -Math.min(high, 1024); t <= high && t < 1024; t++) bend[t + 1024] += Math.round(skew * t) }
+    if (Math.max(Math.abs(q - 1), Math.abs(p - 1)) * R > 1.5) return this.stretch(s, q, p, x0, y0, bend, all, fade)
+    if (all) for (let i = 0, at = y0 * w + x0; i < n; i++) px.set(runs[i], at + rows[i] * w + from[i] + bend[rows[i] + 1024])
     else for (let i = 0; i < n; i++) { const r = y0 + rows[i]; if (r < 0 || r >= h || fade && r & 3) continue; const run = runs[i], a = x0 + from[i] + bend[rows[i] + 1024], b = a + run.length; if (a >= 0 && b <= w) px.set(run, r * w + a); else if (b > 0 && a < w) px.set(run.subarray(a < 0 ? -a : 0, b > w ? w - a : run.length), r * w + (a < 0 ? 0 : a)) }
+  }
+  /// Puts a kept picture down in another size: some rows and dots come twice or not at all, a few at a time.
+  stretch({runs, rows, from}, q, p, x0, y0, bend, all, fade) {
+    const {w, h, px, row} = this
+    for (let i = 0, r0 = 1e9, top = 0, end = 0; i < runs.length; i++) {
+      const run = runs[i], n = run.length, r1 = rows[i], l = Math.round(from[i] * q), m = Math.max(1, Math.round((from[i] + n) * q) - l), e = m - n, cuts = Math.min(Math.abs(e), 3 + (Math.abs(e) >> 2)); if (r1 !== r0) { r0 = r1; top = Math.round(r1 * p); end = Math.round((r1 + 1) * p) }
+      for (let t = top; t < end; t++) {
+        const r = y0 + t, a = x0 + l + bend[t + 1024], over = !all && (a < 0 || a + m > w || a + n > w); if (!all && (r < 0 || r >= h || fade && r & 3 || a >= w || a + m <= 0)) continue
+        const to = over ? row : px, at = over ? 0 : r * w + a, past = e < 0 && px.slice(at + m, at + n); let z = at + n; to.set(run, at)
+        if (e) { for (let j = cuts; j > 0; j--) { const c = (e * j / cuts | 0) - (e * (j - 1) / cuts | 0), k = at + (j * n / (cuts + 1) | 0); if (c > 0) to.copyWithin(k + c, k, z); else to.copyWithin(k, k - c, z); z += c } if (past && !over) px.set(past, at + m) }   // what lies past its end is put back
+        if (over) px.set(row.subarray(a < 0 ? -a : 0, Math.min(m, w - a)), r * w + (a < 0 ? 0 : a))
+      }
+    }
   }
   /// Draws a picture to keep: its runs of dots, each with its line and first dot, counted from the middle.
   shoot(o, d, s, R, X, Y) {
@@ -352,7 +387,7 @@ class Slice {
       for (let r = 0; r < 3; r++) { T[r] = V[r] * c - V[8 + r] * q; T[8 + r] = V[8 + r] * c + V[r] * q; T[12 + r] = -(T[r] * ex + V[4 + r] * this.eye[1] + T[8 + r] * ez) }
       const d = this.depth(x, y, z), it = this.look(o, d, false); if (o.r * this.fy < d * 1.5 || d > FAR + o.r || it.off < 0 || this.hidden(x, this.top(o), z, o.r)) continue
       if (it.off < 1.5) { s.last = this.round; continue }
-      this.shoot(o, d, o.kept = {k: it.k, ax: it.ax, ay: it.ay, az: it.az, X: it.X + this.x0, Y: it.Y - this.cy, key: this.key, born: this.round, last: this.round}, it.R, it.X, it.Y); left -= o.c.length
+      this.shoot(o, d, this.mark(it), it.R, it.X, it.Y); left -= o.c.length
     }
     this.V = V; return t.at < t.list.length
   }
@@ -360,20 +395,20 @@ class Slice {
   wind(x, z) { const t = this.time; return this.mood[0] * (0.7 + 0.5 * Math.sin(t * 0.6 - x * 0.06 - z * 0.03)) * (this.V[0] * (0.4 + Math.sin(t * 1.7 + x * 0.3 + z * 0.22)) + this.V[8] * (0.2 + 0.7 * Math.sin(t * 2.1 + z * 0.35))) }
   /// For the scripts, a flat shape that faces the eye: its corners, right and up from its place, in `size` metres. `quads`: which corners make four-sided pieces, for one that bulges inwards.
   card(x, y, z, c, how, size, shape, quads) {
-    const a = this.at(x, y, z); if (!a) return; const k = this.fy / a[2] * size, reach = k * 2 + 1, X = a[0], Y = a[1]; if (X < -reach || X > this.w + reach || Y < -reach || Y > this.h + reach) return
+    const a = this.at(x, y, z); if (!a) return; const k = this.fy / a[2] * size, reach = k * this.oval * 2 + 1, X = a[0], Y = a[1]; if (X < -reach || X > this.w + reach || Y < -reach || Y > this.h + reach) return
     this.add((x - this.eye[0]) * this.ahead[0] + (z - this.eye[2]) * this.ahead[1], {draw: () => {
       if (k < 1.2) return X >= 0 && X < this.w && Y >= 0 && Y < this.h && (this.px[(Y | 0) * this.w + (X | 0)] = c)
-      const n = shape.length / 2; for (let i = 0; i < n; i++) { this.x[i] = X + shape[i * 2] * k; this.y[i] = Y - shape[i * 2 + 1] * k }
+      const n = shape.length / 2; for (let i = 0; i < n; i++) { this.x[i] = X + shape[i * 2] * k * this.oval; this.y[i] = Y - shape[i * 2 + 1] * k }
       if (quads) for (let i = 0; i < quads.length; i += 4) this.poly(quads, i, i + 4, c, how, 0); else this.poly(LINE, 0, n, c, how, 0)
     }})
   }
   /// A puff of smoke: lines of uneven length, fewer the older it is, as seeing through it dot by dot would take too long.
   puff(x, y, z, r, c, age, n) {
-    const a = this.at(x, y, z); if (!a) return; const k = this.fx / a[2] * r; if (k < 0.8 || k > this.tall * 0.4 || a[0] < -k || a[0] > this.w + k || a[1] < -k || a[1] > this.h + k) return
+    const a = this.at(x, y, z); if (!a) return; const k = this.fy / a[2] * r; if (k < 0.8 || k > this.tall * 0.4 || a[0] < -k * this.oval || a[0] > this.w + k * this.oval || a[1] < -k || a[1] > this.h + k) return
     this.add((x - this.eye[0]) * this.ahead[0] + (z - this.eye[2]) * this.ahead[1], {draw: () => {
       const w = this.w, top = Math.ceil(a[1] - k - 0.5); for (let r = Math.max(0, top), end = Math.min(this.h, a[1] + k - 0.5); r < end; r++) {
         const u = part(r - top + n, 0.618034), v = part(r - top + n, 0.7548777); if (u < age * 1.3 - 0.45) continue
-        const t = (r + 0.5 - a[1]) / k, half = k * Math.sqrt(1 - t * t), p = a[0] - half * (1 - v * (0.3 + age * 0.5)), q = a[0] + half * (1 - (1 - v) * (0.3 + age * 0.5)); if (q > 0 && p < w) this.px.fill(c, r * w + (p < 0 ? 0 : p | 0), r * w + (q > w ? w : Math.ceil(q)))
+        const t = (r + 0.5 - a[1]) / k, half = k * this.oval * Math.sqrt(1 - t * t), p = a[0] - half * (1 - v * (0.3 + age * 0.5)), q = a[0] + half * (1 - (1 - v) * (0.3 + age * 0.5)); if (q > 0 && p < w) this.px.fill(c, r * w + (p < 0 ? 0 : p | 0), r * w + (q > w ? w : Math.ceil(q)))
       }
     }})
   }
@@ -385,17 +420,17 @@ class Slice {
       const x = (u + n % 13 / 13) * 1.7, z = (v + n % 7 / 7) * 1.7, p = (x + L.half) / 2, q = (z + L.half) / 2, k = (q | 0) * 161 + (p | 0), a = p % 1, b = q % 1, y = (L.y[k] * (1 - a) + L.y[k + 1] * a) * (1 - b) + (L.y[k + 161] * (1 - a) + L.y[k + 162] * a) * b; if (!(y > 0.05)) continue
       const c = L.soil[L.paint[2][(z + L.half >> 1) * 160 + (x + L.half >> 1)]]; if (!c || c[1] < c[0] * 1.15 || c[2] > c[1] * 0.8) continue   // only on green ground
       const d = this.sees(x, y, z, 0.4); if (d === undefined || d < 1.2) continue
-      this.add((x - ex) * fx + (z - ez) * fz + 0.05, {draw: () => { const a = this.at(x, y - 0.05, z); if (!a) return; const s = this.fy / a[2], h = (0.24 + n % 11 * 0.018) * s, w = 0.03 * s, sway = this.wind(x, z) * 0.06 * s, green = this.tone(c.tuft ??= c.map((q, m) => q * [1.25, 1.35, 1.1][m]), 3, 0, true)
-        for (const b of [-1, 0, 1]) { const q = a[0] + b * w * 2; this.piece(green, SOLID, q - w, a[1], q + b * h * 0.45 + (n % 3 - 1) * w + sway, a[1] - h * (b ? 0.8 : 1), q + w, a[1]) } }})
+      this.add((x - ex) * fx + (z - ez) * fz + 0.05, {draw: () => { const a = this.at(x, y - 0.05, z); if (!a) return; const s = this.fx / a[2], tall = 0.24 + n % 11 * 0.018, h = tall * this.fy / a[2], w = 0.03 * s, sway = this.wind(x, z) * 0.06 * s, green = this.tone(c.tuft ??= c.map((q, m) => q * [1.25, 1.35, 1.1][m]), 3, 0, true)
+        for (const b of [-1, 0, 1]) { const q = a[0] + b * w * 2; this.piece(green, SOLID, q - w, a[1], q + b * tall * s * 0.45 + (n % 3 - 1) * w + sway, a[1] - h * (b ? 0.8 : 1), q + w, a[1]) } }})
     }
   }
   /// A piece of the ground: its corners once each, then its squares from far to near. Towards the end of its reach every corner goes to where the next larger squares have it, and the colours follow: so neither cracks nor jumps show.
   patch(it) {
     const L = this.land, V = this.V, level = it >> 24, v0 = it >> 10 & 1023, u0 = it & 1023, n = it >> 20 & 15, all = (n + 1) ** 2, o = L.plots.get(it), {p, q, c, far} = o, {fx, fy, cx, cy, w, x: X, y: Y, z: T} = this, [ex, ey, ez] = this.eye, f = QUADS[n >> 2]
-    const px = this.px, h = this.h, R = this.lines, s = 0.5 * 2 ** level, r0 = n * s, x0 = (u0 + n / 2) * s - L.half, z0 = (v0 + n / 2) * s - L.half, away = Math.hypot(x0 - ex, z0 - ez), end = ENDS[level] * 0.955, from = TURNS[level], k = 1 / (end * end - from * from), a0 = V[0], a1 = V[4], a2 = V[8], a3 = V[12], b0 = V[1], b1 = V[5], b2 = V[9], b3 = V[13], c0 = -V[2], c1 = -V[6], c2 = -V[10], c3 = -V[14], moves = away + r0 * 0.71 + s * 0.65 > from
+    const px = this.px, h = this.h, R = this.lines, s = 0.5 * 2 ** level, r0 = n * s, x0 = (u0 + n / 2) * s - L.half, z0 = (v0 + n / 2) * s - L.half, away = Math.hypot(x0 - ex, z0 - ez), end = ENDS[level] * 0.955, from = TURNS[level], k = 1 / (end * end - from * from), a0 = V[0], a1 = V[4], a2 = V[8], a3 = V[12], b0 = V[1], b1 = V[5], b2 = V[9], b3 = V[13], c0 = -V[2], c1 = -V[6], c2 = -V[10], c3 = -V[14], least = level ? 0 : this.lod * 2, moves = least > 0 || away + r0 * 0.71 + s * 0.65 > from   // the smallest squares turn into the next as `lod` rises, and halfway are those
     for (let i = 0, j = 0; i < all; i++, j += 3) {
       let x = p[j], y = p[j + 1], z = p[j + 2]
-      if (moves) { let t = ((x - ex) * (x - ex) + (z - ez) * (z - ez) - from * from) * k; T[i] = t; if (t > 0) { if (t > 1) t = 1; x += (q[j] - x) * t; y += (q[j + 1] - y) * t; z += (q[j + 2] - z) * t } }
+      if (moves) { let t = ((x - ex) * (x - ex) + (z - ez) * (z - ez) - from * from) * k; if (t < least) t = least; T[i] = t; if (t > 0) { if (t > 1) t = 1; x += (q[j] - x) * t; y += (q[j + 1] - y) * t; z += (q[j + 2] - z) * t } }
       let d = c0 * x + c1 * y + c2 * z + c3; if (d < NEAR) d = NEAR; X[i] = cx + (a0 * x + a1 * y + a2 * z + a3) / d * fx; R[i] = (Y[i] = cy - (b0 * x + b1 * y + b2 * z + b3) / d * fy) + 0.5; if (d === NEAR && Y[i] < h) R[i] = (Y[i] = h) + 0.5   // ground beside or behind the eye belongs below the picture, or a slope would cross all of it
     }
     const y0 = o.y, deep = this.depth(x0, y0, z0), d = away > 45 ? away * 1.2 - 9 : away, side = a0 * x0 + a1 * y0 + a2 * z0 + a3, ink = this.plainInk(d, L.soil), di = x0 > ex ? -1 : 1, dj = z0 > ez ? -1 : 1, t0 = this.time * 12 | 0
@@ -436,7 +471,7 @@ class Slice {
   }
   /// Tongues of flame that sway, each pointed at the top and round at the foot: a rim one sees through, then hotter ones inside.
   fire(M) {
-    const a = this.at(M[12], M[13] - 0.12 * Math.hypot(M[4], M[5], M[6]), M[14]); if (!a) return; const {w, px, time: now} = this, k = this.fy / a[2], tall = Math.hypot(M[4], M[5], M[6]) * 1.75 * k, wide = Math.hypot(M[0], M[1], M[2]) * k; if (a[0] < -wide || a[0] > w + wide) return
+    const a = this.at(M[12], M[13] - 0.12 * Math.hypot(M[4], M[5], M[6]), M[14]); if (!a) return; const {w, px, time: now} = this, k = this.fy / a[2], tall = Math.hypot(M[4], M[5], M[6]) * 1.75 * k, wide = Math.hypot(M[0], M[1], M[2]) * k * this.oval; if (a[0] < -wide || a[0] > w + wide) return
     const seed = M[12] * 7 + M[14], tongues = [[-0.26, 0.62, 5], [0.24, 0.7, 9], [0, 1, 0]].map(([x, s, p]) => [x, s * (1 + 0.13 * Math.sin(now * 9 + seed + p)), p + seed])
     for (const [c, s, how] of [[FLAME, 1, HALF], [0xff1e64e8, 0.86, SOLID], [0xff2ca0ff, 0.6, SOLID], [0xffa0e9ff, 0.34, SOLID]]) for (const [dx, high, p] of tongues) {
       const top = a[1] - tall * s * high, x0 = a[0] + dx * wide * s, size = 0.68 * wide * s * high; if (how && a[1] - top < 12) continue
@@ -455,9 +490,9 @@ class Slice {
   }
   /// Four long rays and a white heart in a soft disc.
   star(x, y, r, tones) {
-    if (r < 1.5) return this.piece(tones[2], SOLID, x - r, y, x, y - r, x + r, y, x, y + r)
-    for (const q of [0.5, 0.27]) this.disc(x, y, r * q, r * q, (a, b) => this.mix(a, b, tones[0], ADD))
-    for (const [c, k, b] of [[tones[2], 1, r * 0.12], [0xffffffff, 0.5, r * 0.09]]) { this.piece(c, SOLID, x - r * k * 0.8, y, x, y - b, x + r * k * 0.8, y, x, y + b); this.piece(c, SOLID, x - b, y, x, y - r * k, x + b, y, x, y + r * k) }
+    const {oval: o} = this; if (r < 1.5) return this.piece(tones[2], SOLID, x - r * o, y, x, y - r, x + r * o, y, x, y + r)
+    for (const q of [0.5, 0.27]) this.disc(x, y, r * q * o, r * q, (a, b) => this.mix(a, b, tones[0], ADD))
+    for (const [c, k, b] of [[tones[2], 1, r * 0.12], [0xffffffff, 0.5, r * 0.09]]) { this.piece(c, SOLID, x - r * k * 0.8 * o, y, x, y - b, x + r * k * 0.8 * o, y, x, y + b); this.piece(c, SOLID, x - b * o, y, x, y - r * k, x + b * o, y, x, y + r * k) }
   }
   /// The blade's path: fainter towards its tail, with a bright line where the point went.
   trail(p) {
@@ -470,9 +505,9 @@ class Slice {
     for (let i = 0; i < dyes.length; i++) {
       const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2], a = this.at(x, y, z), j = i * 4, kind = fly[j + 3] | 0, left = fly[j + 3] - kind; if (!a || a[0] < -60 || a[0] > this.w + 60) continue
       const k = this.fy / a[2], c = dyes[i]; if (kind === 3) { this.add(a[2] - 0.7, {draw: () => this.star(a[0], a[1], left * 4 * k, FLASH)}); continue }
-      if (kind === 2) { if (i % 3 === 0) this.add(a[2], {draw: () => { const r = (0.34 - left * 0.5) * k; this.disc(a[0], a[1], r, r * 0.8, (a, b) => this.mix(a, b, c >>> 2 & 0x3f3f3f, QUARTER)) }}); continue }
+      if (kind === 2) { if (i % 3 === 0) this.add(a[2], {draw: () => { const r = (0.34 - left * 0.5) * k; this.disc(a[0], a[1], r * this.oval, r * 0.8, (a, b) => this.mix(a, b, c >>> 2 & 0x3f3f3f, QUARTER)) }}); continue }
       const long = kind ? 0.022 : 0.04, b = this.at(x - fly[j] * long, y - fly[j + 1] * long, z - fly[j + 2] * long); if (!b) continue
-      this.add(a[2], {draw: () => { const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, r = Math.max(0.6, (kind ? 0.018 : 0.012) * k), u = (a[1] - b[1]) / l * r, v = (b[0] - a[0]) / l * r; this.piece(c, SOLID, b[0], b[1], a[0] + u, a[1] + v, a[0] - u, a[1] - v); const s = kind ? r : r * 1.5; this.piece(kind ? c : 0xffe0ffff, SOLID, a[0] - s, a[1], a[0], a[1] - s, a[0] + s, a[1], a[0], a[1] + s) }})
+      this.add(a[2], {draw: () => { const o = this.oval, l = Math.hypot((a[0] - b[0]) / o, a[1] - b[1]) || 1, r = Math.max(0.6, (kind ? 0.018 : 0.012) * k), u = (a[1] - b[1]) / l * r * o, v = (b[0] - a[0]) / o / l * r; this.piece(c, SOLID, b[0], b[1], a[0] + u, a[1] + v, a[0] - u, a[1] - v); const s = kind ? r : r * 1.5; this.piece(kind ? c : 0xffe0ffff, SOLID, a[0] - s * o, a[1], a[0], a[1] - s, a[0] + s * o, a[1], a[0], a[1] + s) }})
     }
   }
   /// How high the ground is.
@@ -482,7 +517,7 @@ class Slice {
     if (!this.land) return; const [sx, sy, sz] = this.sun, l = Math.hypot(sx, sz), dx = -sx / l, dz = -sz / l, long = r * 3.6 * l / sy; if (this.sees(x, y, z, long + r) === undefined) return
     this.add((x - this.eye[0]) * this.ahead[0] + (z - this.eye[2]) * this.ahead[1] + 0.55, {shade: true, draw: () => { const all = []
       for (let i = 0; i < 12; i++) { const t = (i + 0.5) * Math.PI / 6, u = Math.cos(t), v = Math.sin(t), a = u * r * 0.8 + (u > 0 ? long : 0), b = v * r * (u > 0 ? 0.62 : 0.8), X = x + dx * a - dz * b, Z = z + dz * a + dx * b, q = this.at(X, this.rise(X, Z) + 0.03, Z); if (!q) return; all.push(q[0], q[1]) }
-      this.piece(0, DARK, ...all); const a = this.at(x, y + 0.03, z); if (!a) return; const k = this.fx / a[2] * r * 0.75, tilt = Math.min(1, Math.max(0.12, (this.eye[1] - y) / Math.hypot(this.eye[0] - x, this.eye[2] - z, 1))); this.disc(a[0], a[1], k, k * tilt, (a, b) => this.mix(a, b, 0, QUARTER)) }})
+      this.piece(0, DARK, ...all); const a = this.at(x, y + 0.03, z); if (!a) return; const k = this.fx / a[2] * r * 0.75, tilt = Math.min(1, Math.max(0.12, (this.eye[1] - y) / Math.hypot(this.eye[0] - x, this.eye[2] - z, 1))); this.disc(a[0], a[1], k, k * tilt / this.oval, (a, b) => this.mix(a, b, 0, QUARTER)) }})
   }
 }
 
@@ -498,30 +533,35 @@ function spun(from, to, f, ground, k = 1) {
   const m = new DOMMatrix(`perspective(${n(f)}px) translateZ(${n(f)}px) rotateX(${n(to.pitch)}rad) rotateY(${n(from.yaw - to.yaw)}rad) ${ground ? `translate3d(${n(z * s - x * c)}px,${n(y)}px,${n(-x * s - z * c)}px) matrix3d(1,0,0,0,0,1,0,${n(0.01 / (from.eye[1] - from.low))},0,0,1,0,0,0,0,0.0001) ` : ''}rotateX(${n(-from.pitch)}rad) translateZ(${n(-f)}px) scale(${k})`); return `matrix3d(${[m.m11, m.m12, 0, m.m14, m.m21, m.m22, 0, m.m24, 0, 0, m.m44, 0, m.m41, m.m42, 0, m.m44].map(v => n(v / m.m44))})`
 }
 
+/// How long the screen shows a picture, in ms, and how many steps there are from the finest picture to the coarsest, which has half the lines.
+const REFRESH = 1000 / 60, GRADES = 18
 /// The mean of the middle half.
 const middle = l => { const m = [...l].sort((a, b) => a - b).slice(l.length >> 2, -(l.length >> 2)); return m.reduce((a, b) => a + b) / m.length }
 /// Stands in for three.js's WebGLRenderer. It packs each picture into numbers and has it drawn in slices, each on a core of its own while the rules work out the next.
 class Painter {
   constructor(sun) {
-    this.sun = sun.toArray(); this.domElement = document.createElement('canvas'); this.g = this.domElement.getContext('2d', {alpha: false}); this.shadowMap = {}; this.sky = [0.5, 0.6, 0.7]; this.told = []; this.pool = []; this.due = []; this.stuck = this.asked = this.no = 0; this.cuts = [0, 1]; this.ground = document.createElement('canvas'); this.front = document.createElement('canvas'); this.layers = [this.domElement, this.ground, this.front]; this.over = this.layers.slice(1).map(c => c.getContext('2d')); this.moves = []; this.gap = 50; this.worth = [[0, 0], [0, 0]]
+    this.sun = sun.toArray(); this.domElement = document.createElement('canvas'); this.g = this.domElement.getContext('2d', {alpha: false}); this.shadowMap = {}; this.sky = [0.5, 0.6, 0.7]; this.told = []; this.pool = []; this.due = []; this.done = []; this.stuck = this.asked = this.no = 0; this.cuts = [0, 1]; this.ground = document.createElement('canvas'); this.front = document.createElement('canvas'); this.layers = [this.domElement, this.ground, this.front]; this.over = this.layers.slice(1).map(c => c.getContext('2d')); this.moves = []; this.gap = 50; this.worth = [[0, 0], [0, 0]]
     for (const c of this.layers) Object.assign(c.style, {willChange: 'transform', visibility: c === this.domElement ? '' : 'hidden'})   // layers of their own, enlarged by the GPU: with a width and height instead, the page's own thread would do that, for 15 ms a picture
+    let pace = 1, step = 0; try { [this.noted, pace, step] = /^([1-4]) (\d|1[0-8])$/.exec(localStorage.getItem('pace')).map((v, i) => i ? +v : v); pace = Math.min(2, pace) } catch {}   // what the last visit found, for a fight and the menu
+    this.gears = [0, 1].map(() => ({pace, step, over: 0, wait: [90, 90], costs: [], late: 0, rose: -1, calm: [0, 0]}))   // `wait` and `calm`: how many refreshes in peace the next try needs and has had, for a finer picture and for a faster pace; `rose`: which of the two is on trial
+    this.page = 0; this.pace = 1; this.clock = globalThis.MessageChannel && new MessageChannel(); if (this.clock) this.clock.port1.onmessage = e => this.page += performance.now() - e.data   // comes when the refresh is over, with all the browser had to do for it
     this.tried = {}; this.console = /PlayStation 5\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? '?'; this.most = 8; let n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)), known = false
     try { const [no, best, ms, most] = localStorage.getItem('cores').split(' '); if (no === this.console && /^[1-8]$/.test(best)) { n = +best; this.usual = +ms || Infinity; known = ms > 0; this.most = +most || 8 } } catch {}
     globalThis.addEventListener?.('pagehide', () => { if (this.trial?.b > this.trial?.a) this.save(this.trial.a, 0) })   // whoever leaves while one more is tried has not run out of memory
     try { this.crew = []; while (this.crew.length < n) this.crew.push(this.hire()); this.duel(n, known ? n : n < this.most ? n + 1 : n - 1 || 1) } catch { this.alone() }
   }
-  hire() { const w = new Worker('plain.js'); w.onmessage = e => this.show(w, e.data); w.onerror = w.onmessageerror = e => { console.error(e.message); if (w !== this.rookie) return this.alone(); w.terminate(); this.rookie = null; this.settle(this.trial?.a ?? this.crew.length) }; return w }
+  hire() { const w = new Worker('plain.js?2'); w.onmessage = e => this.show(w, e.data); w.onerror = w.onmessageerror = e => { console.error(e.message); if (w !== this.rookie) return this.alone(); w.terminate(); this.rookie = null; this.settle(this.trial?.a ?? this.crew.length) }; return w }
   /// Has the next pictures drawn by the first n of the crew, between the borders they had last.
   split(n) { this.cuts = (this.plans ??= {})[n] ??= Array.from({length: n + 1}, (_, i) => i / n) }
   /// How many cores are best has to be tried: the number a browser names may be made up, and the page, its painting and the console want some too. a and b cores take turns, 8 pictures each, so that a land that turns meanwhile counts for neither.
   /// More are only tried in the menu, as each takes a moment to join; whether fewer do as well shows in a fight, where the page has more to do itself.
   duel(a, b, menu = true) { this.trial = {a, b, menu, seen: -20, turn: 0, ms: [[], []]}; this.split(a) }
-  /// What counts is how old a picture is when the next takes its place: that has both the time it was in the making and how many there are a second.
-  tune({n, asked}) {
+  /// What counts is how old a picture is when the next takes its place: that has both the time it was in the making and how many there are a second. Where one comes with every refresh, how long its slowest slice took.
+  tune({n, asked, parts}) {
     const t = this.trial, last = this.before, now = performance.now(), size = this.cuts.length - 1; this.before = asked
     if (t && t.menu === this.menu && this.ready) {
       if (this.crew.length < Math.max(t.a, t.b)) { if (!this.rookie) try { this.save(t.a, 0, this.crew.length); this.rookie = this.hire(); for (const m of this.told) this.rookie.postMessage(m); this.drill = true } catch { this.settle(t.a) } }   // written down first: should the console run out of memory, the next visit stops there
-      else if (n === size && ++t.seen > 3 && t.ms[t.turn & 1].push(now - last) % 8 === 0) { t.seen = 0; const [x, y] = t.ms.map(l => l.length && middle(l)); if (++t.turn === 6 || t.turn === 2 && t.a !== t.b && Math.max(x, y) > 1.3 * Math.min(x, y)) this.judge(t, x, y); else this.split(t.turn & 1 ? t.b : t.a) }
+      else if (n === size && ++t.seen > 3 && t.ms[t.turn & 1].push(Math.max(...now - last > REFRESH * 1.2 ? [now - last] : parts.map(p => p.ms))) % 8 === 0) { t.seen = 0; const [x, y] = t.ms.map(l => l.length && middle(l)); if (++t.turn === 6 || t.turn === 2 && t.a !== t.b && Math.max(x, y) > 1.3 * Math.min(x, y)) this.judge(t, x, y); else this.split(t.turn & 1 ? t.b : t.a) }
     } else if (t && t.seen > -20) this.duel(t.a, t.b, t.menu)   // cut short by a fight or its end
     const keep = !this.trial ? this.cuts.length - 1 : t.menu && this.menu ? 9 : this.trial.a; if (this.crew.length > keep && this.due.every(d => d.n <= keep)) { for (const w of this.crew.splice(keep)) w.terminate(); if (this.trial?.b > this.trial?.a) this.save(this.trial.a, 0) }
   }
@@ -536,20 +576,43 @@ class Painter {
   /// Goes on without the other cores: they cannot be had, or fell silent. The last picture may be lost with them, and a paused game asks for no other.
   alone() { if (this.solo) return; if (this.crew?.length > this.trial?.a) this.save(this.trial.a, 0, this.trial.a); for (const w of [...this.crew ?? [], ...this.rookie ? [this.rookie] : []]) w.terminate(); this.crew = this.rookie = this.trial = null; this.due = []; this.cuts = [0, 1]; this.solo = new Slice(); for (const m of this.told) try { this.solo.hear(m) } catch (e) { console.error(e) } if (this.last) this.render(...this.last) }
   tell(m) { this.told = this.told.filter(o => !(o.land && m.land)); this.told.push(m); if (this.solo) this.solo.hear(m); else for (const w of this.rookie ? [...this.crew, this.rookie] : this.crew) w.postMessage(m) }
+  /// Whether it is being tried out how many cores do best. All pictures are of one size meanwhile: the finest in the menu, the last one in a fight.
+  get trying() { return !!this.trial && this.trial.menu === this.menu }
+  /// Keeps the pace: 60 a second above all. What the last pictures really cost, their slowest slice or the page itself, says how fine the next can be: down as far as it takes after eight of them, up again one step at a time, and later after each step that was too much. Where the coarsest is too slow for every refresh, every second gets one, or every third: 30 all the time look better than 20 to 45.
+  steer({parts, page, gear: g, step, pace}, gap) {
+    if (this.trying || g !== this.gears[+!!this.menu] || step !== g.step || pace !== g.pace) return   // one from before the last change
+    const n = g.costs.push(Math.max(page, ...parts.map(p => p.ms))), high = (l, k) => [...l].sort((a, b) => a - b)[l.length * k | 0]
+    const change = (pace, step) => { if (pace !== g.pace && !this.worth.over) this.worth = [[0, 0], [0, 0]]; g.pace = pace; g.step = Math.max(0, Math.min(GRADES, step)); g.costs = []; g.late = g.over = g.calm[0] = 0; if (this.menu && !this.noted) Object.assign(this.gears[0], {pace, step: g.step}) }
+    g.late = g.late * 0.875 + (gap > (pace + 0.5) * REFRESH ? 0.125 : 0); if (n < 8) return
+    const room = pace * REFRESH * 0.85, cost = high(g.costs.slice(-8), 0.65) / room, slow = g.late > 0.4 ? Math.max(cost, 1.2) : cost; if (n > 2000) g.costs = g.costs.slice(-8)   // late though it costs little: the graphics chip or the rules hold it up
+    if (slow > 1) {
+      if (g.rose >= 0) g.wait[g.rose] = Math.min(g.wait[g.rose] * 2, 2880); g.rose = -1   // finer, or faster, was too much: the next try comes later
+      if (step < GRADES) change(pace, step + Math.ceil(Math.log(slow) * GRADES)); else if (pace < 4 && (g.late > 0.4 || cost * 0.85 > 1) && (g.over += slow) > 50) change(pace + 1, Math.round(GRADES * (1 + Math.log(cost * pace / (pace + 1) / 0.9))))
+      return
+    } g.over = 0
+    if (n < 90 / pace) return
+    if (g.rose >= 0) g.wait[g.rose] = Math.max(90, g.wait[g.rose] / 2); g.rose = -1; if (!this.menu && this.noted !== pace + ' ' + step) try { localStorage.setItem('pace', this.noted = pace + ' ' + step) } catch {}
+    const calm = g.late < 0.1, ripe = i => (g.calm[i] += n * pace) >= g.wait[i]
+    if (calm && pace > 1 && high(g.costs, 0.65) * Math.exp((step / GRADES - 1) / 2) < (pace - 1) * REFRESH * 0.9 && ripe(1)) { change(pace - 1, GRADES); g.rose = 1; g.calm[1] = 0 } else if (calm && step && high(g.costs, 0.9) < room * 0.85 && ripe(0)) { change(pace, step - 1); g.rose = 0 } else g.costs = []
+  }
   dress(bodies) { this.lists = []; this.bodies = readBodies(bodies, this.lists); this.tell({bodies}) }
   raise(land, no) { this.tell({land, no}); this.ready = true; if (this.trial) this.duel(this.trial.a, this.trial.b, this.trial.menu) }
-  /// Whether two pictures are still being drawn. Asked once a refresh; when a picture is due and no slice comes for three seconds, the crew is given up. The page takes five for a sleep, and pauses; so a gap between two refreshes counts for a tenth of a second at most.
-  get busy() { const now = performance.now(), since = Math.min(100, now - this.asked); this.asked = now; if (this.solo || !this.due.length) { this.stuck = 0; return false } if ((this.stuck += since) > 3000) { this.alone(); return false } return this.due.length > 1 }
+  /// Puts the next whole picture on the screen when its turn has come, and says whether it is too early to begin another: two are on their way, or the pace is slower than the screen's. Asked once a refresh; when a picture is due and no slice comes for three seconds, the crew is given up. The page takes five for a sleep, and pauses; so a gap between two refreshes counts for a tenth of a second at most.
+  get busy() { const now = performance.now(), since = Math.min(100, now - this.asked); this.asked = now; this.clock?.port2.postMessage(now); if (this.done.length && !(now - this.shown < (this.pace - 0.5) * REFRESH)) { this.shown = now; this.flip(this.done.shift()) } if (this.solo || !this.due.length) this.stuck = 0; else if ((this.stuck += since) > 3000) { this.alone(); return false } return this.due.length + this.done.length > 1 || now - this.begun < (this.pace - 0.5) * REFRESH }
   getContext() { return {isContextLost: () => false} }
-  setPixelRatio(r) { this.ratio = r } setSize(w, h) { const k = Math.min(this.ratio || 1, 720 / h); this.w = Math.max(64, Math.round(w * k)); this.h = Math.max(2, Math.round(h * k)); this.box = [w, h]; this.fit(); if (this.trial) this.duel(this.trial.a, this.trial.b, this.trial.menu); if (!this.worth.over) this.worth = [[0, 0], [0, 0]] }   // times of two sizes cannot be compared
+  setPixelRatio(r) { this.ratio = r } setSize(w, h) { const k = Math.min(this.ratio || 1, 720 / h); this.w = Math.max(64, Math.round(w * k)); this.h = this.tall = Math.max(2, Math.round(h * k) & -2); this.box = [w, h]; this.fit(); if (this.trial) this.duel(this.trial.a, this.trial.b, this.trial.menu); if (!this.worth.over) this.worth = [[0, 0], [0, 0]] }   // times of two sizes cannot be compared
   /// Puts the middle of the layers in the middle of the screen. The last picture is not squeezed while the first of a new size is on its way: what is too much of it goes over the edge.
-  fit() { const {width: W, height: H} = this.domElement, [w, h] = this.size ?? [W, H]; this.scale = Math.max(this.box[0] / w, this.box[1] / h); for (const c of this.layers) Object.assign(c.style, {margin: `${(this.box[1] - H) / 2}px 0 0 ${(this.box[0] - W) / 2}px`, transform: `scale(${this.scale})`}) }
+  fit() { const {width: W, height: H} = this.domElement, {w, h, box: [a, b]} = this.size ?? {w: W, h: H, box: this.box}, k = Math.max(this.box[0] / a, this.box[1] / b); this.scale = `${k * a / w},${k * b / h}`; for (const c of this.layers) Object.assign(c.style, {margin: `${(this.box[1] - H) / 2}px 0 0 ${(this.box[0] - W) / 2}px`, transform: `scale(${this.scale})`}) }
   setClearColor(c) { this.sky = [c.r, c.g, c.b] } clear() {} clearDepth() {} compile() {} setRenderTarget() {}
   /// The number of a mesh's shape; one that is new is told to all.
   shape(geo, light) { const s = light ? geo.core ??= core(geo) : geo.solids ??= sketch(geo); if (s.id === undefined) { s.id = this.lists.push(s) - 1; this.tell({id: s.id, shape: s}) } return s.id }
+  /// How many lines a picture has: all, or down to half of them. Always an even number, so that its middle stays where it is.
+  lines(step) { return Math.round(this.tall * (1 - step / GRADES / 2) / 2) * 2 }
   render(scene, camera) {
-    this.last = [scene, camera]; scene.updateMatrixWorld(); camera.updateMatrixWorld(); const top = o => { while (o.parent && o.parent !== scene && o.parent.parent !== scene) o = o.parent; return o }, things = [], P = camera.projectionMatrix.elements, b = scene.background, m = {V: Float64Array.from(camera.matrixWorldInverse.elements), P: [P[0], P[5], P[8]], eye: camera.matrixWorld.elements.slice(12, 15), sky: this.sky, sun: this.sun, whole: this.w, h: this.h, plain: scene.fog ? null : b ? [b.r, b.g, b.b] : [0, 0, 0], hero: this.hero, feet: this.feet ?? [], time: this.time, fires: this.fires, air: this.air && [this.air.size.value, this.air.fall.value, dye(this.air.air.value.toArray().map((v, m) => { const k = this.air.dimmer.value; return v * (this.sky[m] * (1 - k) + 1.35 * k) }))], trail: [], dots: [], dyes: [], fly: []}
+    this.begun = this.asked; const g = this.gears[+!!this.menu], gear = this.trying ? {pace: 1, step: this.menu ? 0 : g.step} : g, {pace, step} = gear, page = this.page; this.page = 0; this.pace = pace; this.h = this.lines(step)
+    this.last = [scene, camera]; camera.updateMatrixWorld(); const top = o => { while (o.parent && o.parent !== scene && o.parent.parent !== scene) o = o.parent; return o }, things = [], P = camera.projectionMatrix.elements, b = scene.background, m = {V: Float64Array.from(camera.matrixWorldInverse.elements), P: [P[0], P[5], P[8]], eye: camera.matrixWorld.elements.slice(12, 15), sky: this.sky, sun: this.sun, whole: this.w, h: this.h, lod: step / GRADES, plain: scene.fog ? null : b ? [b.r, b.g, b.b] : [0, 0, 0], hero: this.hero, feet: this.feet ?? [], time: this.time, fires: this.fires, air: this.air && [this.air.size.value, this.air.fall.value, dye(this.air.air.value.toArray().map((v, m) => { const k = this.air.dimmer.value; return v * (this.sky[m] * (1 - k) + 1.35 * k) }))], trail: [], dots: [], dyes: [], fly: []}
     scene.traverseVisible(o => {
+      if (o.matrixAutoUpdate) o.updateMatrix(); if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix)   // three.js would do so for all that is hidden too, four times as many
       if (o.isPoints) { const n = o.geometry.drawRange.count, {position: p, color: c} = o.geometry.attributes; if (Number.isFinite(n)) { m.dots = p.array.slice(0, n * 3); m.fly = o.geometry.fly.slice(0, n * 4); m.dyes = Uint32Array.from({length: n}, (_, i) => dye(c.array.subarray(i * 3))) } return }
       if (!o.isMesh) return
       const a = o.material, geo = o.geometry; let kind = 0
@@ -561,7 +624,7 @@ class Painter {
     m.things = Float32Array.from(things)
     const pose = {yaw: camera.rotation.y, pitch: camera.rotation.x, eye: m.eye, low: this.low}, turn = this.turning(pose), [l, r, up] = turn ? this.rim(pose, this.guess(pose, 1.3)).map((v, i) => i < 2 ? Math.min(Math.ceil(v) + 2, this.w * 0.09 | 0) : Math.min(Math.ceil(v) + 5, this.h * 0.09) & -4) : [0, 0, 0]; this.pose = pose
     if (turn) m.split = m.hero ? m.hero.d * 2 : 1.2
-    m.tall = this.h; m.h = this.h + up * 2; const n = this.cuts.length - 1, wide = this.w + l + r, edge = i => Math.round(wide * this.cuts[i]) - l, picture = {w: this.w, h: this.h, parts: [], left: n, n, no: m.no = ++this.no, asked: performance.now(), l, r, up, pose, turn}; this.due.push(picture)
+    m.tall = this.h; m.h = this.h + up * 2; const n = this.cuts.length - 1, wide = this.w + l + r, edge = i => Math.round(wide * this.cuts[i]) - l, picture = {w: this.w, h: this.h, tall: this.tall, box: this.box, gear, pace, step, page, parts: [], left: n, n, no: m.no = ++this.no, asked: performance.now(), l, r, up, pose, turn}; this.due.push(picture)
     for (let i = 0; i < n; i++) {
       const x0 = edge(i), w = edge(i + 1) - x0, size = w * m.h * (turn ? 8 : 4), at = this.pool.findIndex(b => b.byteLength >= size), buf = at < 0 ? new ArrayBuffer((w + 63 & -64) * m.h * (turn ? 8 : 4)) : this.pool.splice(at, 1)[0], part = {...m, x0, w, buf}
       if (this.crew) this.crew[i].postMessage(part, [buf]); else { try { this.solo.paint(part) } catch (e) { setTimeout(() => { throw e }) } this.show(null, part) }   // half a picture is better than one that stands still, and the page still hears of it
@@ -573,41 +636,45 @@ class Painter {
     const was = this.pose; if (was) pose.yaw += Math.round((was.yaw - pose.yaw) / 2 / Math.PI) * 2 * Math.PI   // the rules count from -180 to 180 degrees, and the layers must not go all the way back
     const d = this.step = was && this.turns && was.low !== undefined && pose.eye[1] - pose.low > 0.5 ? {yaw: pose.yaw - was.yaw, pitch: pose.pitch - was.pitch, eye: pose.eye.map((v, i) => v - was.eye[i])} : null
     if (!d || Math.hypot(d.yaw, d.pitch) < 0.003 || Math.hypot(d.yaw, d.pitch) > 0.5 || Math.hypot(...d.eye) > 2) return false
-    if (this.trial && this.trial.menu === this.menu) return false   // first how many cores, then this
+    if (this.trying || this.pace === 1) return false   // first how many cores, then this; and never between pictures that come with every refresh
     const [[t0, n0], [t1, n1]] = this.worth; if (this.worth.over ??= n0 > 40 && n1 > 40 ? {bad: t1 / n1 > t0 / n0 * 1.15} : undefined) return !this.worth.over.bad
     return (this.turned = (this.turned ?? 0) + 1) % 24 < 12
   }
   /// Where the eye will be if it goes on as from the last picture to this one.
   guess(p, k) { const d = this.step; return {yaw: p.yaw + d.yaw * k, pitch: p.pitch + d.pitch * k, eye: p.eye.map((v, i) => v + d.eye[i] * k)} }
   /// How many dots beyond the edges of a picture the screen needs when it is turned: left, right, and the more of above and below. It is enough to ask for the corners and the ends of the horizon.
-  rim(from, to) {
+  rim(from, to, h = this.h) {
     const [P0, P5] = this.last[1].projectionMatrix.elements.filter((_, i) => i === 0 || i === 5), sky = -Math.tan(to.pitch), all = [1 / P5, -1 / P5, ...Math.abs(sky) < 1 / P5 ? [sky + 1e-6, sky - 1e-6] : []].flatMap(v => [-1 / P0, 1 / P0].map(u => seen(u, v, from, to)))
-    return [Math.max(0, ...all.map(a => -a[0] * P0 - 1)) * this.w / 2, Math.max(0, ...all.map(a => a[0] * P0 - 1)) * this.w / 2, Math.max(0, ...all.map(a => Math.abs(a[1]) * P5 - 1)) * this.h / 2]
+    return [Math.max(0, ...all.map(a => -a[0] * P0 - 1)) * this.w / 2, Math.max(0, ...all.map(a => a[0] * P0 - 1)) * this.w / 2, Math.max(0, ...all.map(a => Math.abs(a[1]) * P5 - 1)) * h / 2]
   }
   /// Has the compositor turn the layers from this picture towards the next, as far as there is something to show.
   spin(it, next) {
     for (const a of this.moves) a.cancel(); this.moves = []; for (const c of this.layers.slice(1)) c.style.visibility = it.turn ? '' : 'hidden'; if (!it.turn) return
-    const from = it.pose, to = k => ({yaw: from.yaw + (next.yaw - from.yaw) * k, pitch: from.pitch + (next.pitch - from.pitch) * k, eye: from.eye.map((v, i) => v + (next.eye[i] - v) * k)}), fits = k => { const [l, r, up] = this.rim(from, to(k)); return l <= it.l && r <= it.r && up <= it.up }
+    const from = it.pose, to = k => ({yaw: from.yaw + (next.yaw - from.yaw) * k, pitch: from.pitch + (next.pitch - from.pitch) * k, eye: from.eye.map((v, i) => v + (next.eye[i] - v) * k)}), fits = k => { const [l, r, up] = this.rim(from, to(k), it.h); return l <= it.l && r <= it.r && up <= it.up }
     let k = 1; if (!fits(1)) for (let i = 1, low = k = 0; i < 7; i++) { if (fits(low + 0.5 ** i)) k = low += 0.5 ** i }
     const f = this.last[1].projectionMatrix.elements[5] * this.box[1] / 2, ways = [0, 1 / 3, 2 / 3, 1].map(t => to(k * t)); try { this.moves = [0, 1].map(i => this.layers[i].animate(ways.map(w => ({transform: spun(from, w, f, i, this.scale)})), {duration: this.gap, fill: 'forwards'})) } catch (e) { console.error(e); this.worth.over = {bad: true} }   // a browser that cannot goes on without. By itself it goes evenly from one to the next, which is exact enough over a third of the way
   }
-  /// A slice came back. A picture shows when it is whole, and one still in the making before it never.
+  /// A slice came back. A picture is done when it is whole, and one still in the making before it never.
   show(from, {buf, x0, w, no, box, ms = 0}) {
     if (from && from === this.rookie) { this.rookie = null; this.crew.push(from); return }
     const it = this.due.find(d => d.no === no); this.stuck = 0; if (!it) return
     it.parts.push({buf, x0, w, box, ms}); if (--it.left) return
-    this.due.splice(0, this.due.indexOf(it) + 1); const now = performance.now(), gap = now - this.shown; this.shown = now; if (gap < 250) { this.gap += (gap - this.gap) * 0.2; if (this.step && it.turn === this.spun && !(this.trial && this.trial.menu === this.menu)) { const t = this.worth[+it.turn]; if (it.turn || Math.abs(this.step.yaw) > 0.003) { t[0] += gap; t[1]++ } } } this.spun = it.turn
-    const c = this.domElement, rx = it.w * 0.09 | 0, ry = it.h * 0.09 | 0, W = it.w + 2 * rx, H = it.h + 2 * ry, h = it.h + 2 * it.up, y = ry - it.up; if (c.width !== W || c.height !== H) { for (const c of this.layers) { c.width = W; c.height = H } this.size = [it.w, it.h]; this.fit(); this.pool = []; this.top = 0; this.used = null }
+    this.due.splice(0, this.due.indexOf(it) + 1); const now = performance.now(), gap = now - this.came; this.came = now; if (gap < 250) { this.gap += (gap - this.gap) * 0.2; if (this.step && it.turn === this.spun && !this.trying && it.pace > 1) { const t = this.worth[+it.turn]; if (it.turn || Math.abs(this.step.yaw) > 0.003) { t[0] += gap; t[1]++ } } } this.spun = it.turn; this.done.push(it); if (this.solo) this.flip(this.done.shift())
+    if (it.n === this.cuts.length - 1) this.share(it.parts.sort((a, b) => a.x0 - b.x0), it.w + it.l + it.r, it.l); this.steer(it, it.asked - this.before); if (this.crew) this.tune(it); else this.before = it.asked
+  }
+  /// Puts a picture on the screen. The canvases are as large as the finest needs, with the picture in their middle: another size of them would cost a new surface each time.
+  flip(it) {
+    const c = this.domElement, rx = it.w * 0.09 | 0, ry = it.tall * 0.09 | 0, W = it.w + 2 * rx, H = it.tall + 2 * ry, h = it.h + 2 * it.up, y = (H - h) / 2, fresh = c.width !== W || c.height !== H; if (fresh) { for (const c of this.layers) { c.width = W; c.height = H } this.pool = []; this.top = 0; this.used = null } if (fresh || it.h !== this.size?.h) { this.size = it; this.fit() }
     const line = it.turn ? Math.max(0, Math.min(h, Math.round(h / 2 + Math.tan(it.pose.pitch) * this.last[1].projectionMatrix.elements[5] * it.h / 2))) : h, [ground, front] = this.over; if (it.turn) {   // only what was in use: all of a canvas that is touched is painted and sent to the graphics chip anew
       if (y + line > this.top) ground.clearRect(0, this.top, W, y + line - this.top); this.top = y + line; if (this.used) front.clearRect(...this.used); let a = W, b = H, c = 0, d = 0; for (const {box, x0} of it.parts) if (box) { a = Math.min(a, box[0] + x0 + rx); b = Math.min(b, box[1] + y); c = Math.max(c, box[2] + x0 + rx); d = Math.max(d, box[3] + y) } this.used = c && [a, b, c - a, d - b]
     }
     for (const p of it.parts) {
       const all = new ImageData(new Uint8ClampedArray(p.buf, 0, p.w * h * 4), p.w, h), x = p.x0 + rx; this.g.putImageData(all, x, y, 0, 0, p.w, Math.min(h, line + 3)); if (it.turn) ground.putImageData(all, x, y, 0, line, p.w, h - line)
+      else for (const [dx, dy, ...edge] of [[0, -1, 0, 0, p.w, 1], [0, 1, 0, h - 1, p.w, 1], ...p.x0 ? [] : [[-1, 0, 0, 0, 1, h]], ...p.x0 + p.w < it.w ? [] : [[1, 0, p.w - 1, 0, 1, h]]]) this.g.putImageData(all, x + dx, y + dy, ...edge)   // its edges once more, or enlarging it would mix them with the black around it
       if (p.box) front.putImageData(new ImageData(new Uint8ClampedArray(p.buf, p.w * h * 4, p.w * h * 4), p.w, h), x, y, p.box[0], p.box[1], p.box[2] - p.box[0], p.box[3] - p.box[1])
       this.pool.push(p.buf)
     } if (this.pool.length > 4 * it.n) this.pool.splice(0, 2 * it.n)
-    this.spin(it, this.due[0]?.pose ?? (it.turn && this.guess(it.pose, 1)))
-    if (it.n === this.cuts.length - 1) this.share(it.parts.sort((a, b) => a.x0 - b.x0), it.w + it.l + it.r, it.l); if (this.crew) this.tune(it)
+    this.spin(it, (this.done[0] ?? this.due[0])?.pose ?? (it.turn && this.guess(it.pose, 1)))
   }
   /// Moves the borders between the slices a little, to where all cores would have been done at the same time.
   share(parts, w, l) {
@@ -642,10 +709,10 @@ function readLand(buf) {
 function reader(buf) {
   const v = new DataView(buf); let at = 0; const r = {i16: () => { const n = v.getInt16(at, true); at += 2; return n }, u8: () => v.getUint8(at++), to: n => { while (at % n) at++ }, words: n => { const b = new Uint32Array(buf, at, n); at += n * 4; return b }, shorts: n => { const b = new Int16Array(buf, at, n); at += n * 2; return b }, bytes: n => { const b = new Uint8Array(buf, at, n); at += n; return b }, colors() { const all = []; for (let n = r.i16(); n--;) all.push([r.u8() / 255, r.u8() / 255, r.u8() / 255].map(c => c * c)); return all }}; return r
 }
-/// The shapes of fighters by what the rules call their looks: one for each part, with a plainer one for further off, and one of the whole for standing far away. Looks share what is alike.
+/// The shapes of fighters by what the rules call their looks: one for each part and one of the whole for standing far away, each with plainer ones for further off (`all`, from the finest on). Looks share what is alike.
 function readBodies(buf, lists = []) {   // `lists` numbers them all, the same way wherever they are read
   const r = reader(buf), palettes = Array.from({length: r.i16()}, () => r.colors()), all = new Map(); let colors; const one = () => { r.to(4); const [np, nf] = r.words(2), [x, y, z, reach] = new Float32Array(r.words(4).slice().buffer); return {mid: [x, y, z], r: reach, np, nf, raw: r.bytes(np * 6 + nf * 9), colors} }
-  for (let n = r.i16(), i = 0; i < n; i++) { const two = r.u8() > 1; colors = palettes[r.u8()]; const s = lists[i] = one(); s.id = i; if (two) s.far = one() }
+  for (let n = r.i16(), i = 0; i < n; i++) { const many = r.u8(); colors = palettes[r.u8()]; const s = lists[i] = one(); s.id = i; s.all = [s]; while (s.all.length < many) s.all.push(one()) }
   for (let n = r.i16(); n--;) { const key = r.i16(), parts = Array.from({length: r.u8()}, () => lists[r.i16()]); all.set(key, {parts, still: lists[r.i16()]}) }
   return all
 }
@@ -662,10 +729,29 @@ function thaw(W, buf) {
   const size = W.memory.grow(0) * 65536, all = new Uint8Array(W.memory.buffer), from = new Uint8Array(buf); all.fill(0, 0, size);   // growing by nothing tells the size, and takes the old buffer away
   for (let at = 4; at < buf.byteLength; at += 4100) all.set(from.subarray(at + 4, at + 4100), v.getUint32(at, true) * 4096)
 }
+/// Puts the whole memory of one copy of the rules into another. All that the rules know is in there, so the other goes on where the first one was, to the last bit.
+const flit = W => W.memory.buffer.slice(0, W.memory.grow(0) * 65536)
+function pour(W, memory) { const more = memory.byteLength / 65536 - W.memory.grow(0); if (more > 0) W.memory.grow(more); new Uint8Array(W.memory.buffer).set(new Uint8Array(memory)) }
+/// The rules of a fight on a core of their own: takes the memory of the page's copy, answers each `ask` with the numbers and words of the next picture, and brings the memory back. What the page saves follows by itself: after a kill, a fire or a wave,
+/// and the skills used at least once a second. After a fire or a wave all the memory goes home too, for the page to go on from should this core fall silent.
+function serve(W, post) {
+  let n = 0; const said = k => new TextDecoder().decode(new Uint8Array(W.memory.buffer, W.textPtr(), k)).split('\n'), send = home => { const memory = flit(W); post({memory, home}, [memory]) }
+  return m => {
+    if (m.memory) pour(W, m.memory)
+    if (m.ask) {
+      const words = said(W.frame(...m.ask)), o = new Float32Array(m.buf), kinds = []; o.set(new Float32Array(W.memory.buffer, W.outPtr(), o.length))
+      for (let i = 0, at = 44 + o[21] * 13 + o[22] * 6 + o[24] * 13; i < o[23]; i++, at += 11) kinds.push(o[at])
+      post({o, words}, [m.buf])
+      const mark = kinds.includes(9) || kinds.includes(15), grown = mark || kinds.includes(14); if (grown || ++n % 60 === 0) post({gains: grown && said(W.skills())[0].split('\t'), deeds: said(W.deeds())[0].split('\t')[0]}); if (mark) send(false)
+    }
+    if (m.home) send(true)
+  }
+}
 if (typeof importScripts === 'function') {   // on a core of its own
   const slice = new Slice(), scout = () => { if (slice.scout(600)) later = setTimeout(scout) }; let later = 0
-  onmessage = ({data: m}) => { clearTimeout(later); if (!m.buf) return slice.hear(m); const t = performance.now(); slice.paint(m); postMessage({buf: m.buf, x0: m.x0, w: m.w, no: m.no, box: m.box, ms: performance.now() - t}, [m.buf]); scout() }
+  const rule = code => { (0, eval)(new TextDecoder().decode(code)); const W = rulesJS({wasi_snapshot_preview1: new Proxy({}, {get: () => () => 8})}), next = serve(W, postMessage); W._initialize(); onmessage = e => next(e.data); postMessage('ready') }
+  onmessage = ({data: m}) => { clearTimeout(later); if (m.rules) return rule(m.rules); if (!m.buf) return slice.hear(m); const t = performance.now(); slice.paint(m); postMessage({buf: m.buf, x0: m.x0, w: m.w, no: m.no, box: m.box, ms: performance.now() - t}, [m.buf]); scout() }
 }
-else if (typeof module !== 'undefined') module.exports = {seen, spun, lean, way, unpack, readLand, readBodies, thaw, Slice}
-else Object.assign(globalThis, {Painter, thaw})
+else if (typeof module !== 'undefined') module.exports = {seen, spun, lean, way, unpack, readLand, readBodies, thaw, flit, pour, serve, Slice}
+else Object.assign(globalThis, {Painter, thaw, flit, pour})
 })()

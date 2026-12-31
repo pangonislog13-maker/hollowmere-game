@@ -57,7 +57,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;font:700 19px/1.
 #gift{--k:0;opacity:.65;border:0;background:radial-gradient(closest-side,#2a1d14 82%,#0000 84%),conic-gradient(#ffa833 calc(var(--k)*360deg),#f2e6c74d 0)}#gift.ready{opacity:1}#gift.down{filter:brightness(1.5)}
 .oath{font-size:11px;line-height:1.05;white-space:pre-line;text-align:center;opacity:.5}.oath.ready,.oath.live{opacity:1}.oath.live{border-color:#ffa833}
 .stick{border-color:#f2e6c780}#base{width:116px;height:116px;background:#0000002e}#knob{width:52px;height:52px;background:#f2e6c766}
-.bar{background:#00000080;border:1px solid #000000b3}.bar i{display:block;height:100%;width:100%;background:var(--crimson);transform-origin:0 0}
+.bar{background:#00000080;border:1px solid #000000b3}.bar i{display:block;height:100%;width:100%;background:var(--crimson);transform-origin:0 0}:root:not(.ps5) :is(.bar i,#arrow,.stick){will-change:transform}   /* moved by the graphics chip, or all the words around them are painted anew */
 .word{left:50%;transform:translateX(-50%);white-space:nowrap;font:700 14px/1.2 var(--serif);text-shadow:0 1px 1px #000a;text-align:center}
 #banner{top:28%;font-size:20px;white-space:pre-line;width:min(400px,80%);transition:opacity .2s}
 #pad>#leave{pointer-events:auto;right:10px;top:10px;width:72px;font-size:15px;border:0;background:#00000059}
@@ -182,11 +182,11 @@ onerror = (text, file, line, column, e) => { const b = document.getElementById('
 /// The same while a PlayStation 5 plays: a strip at the top of the screen, clear of the buttons, for as long as it goes on and a while longer.
 const amiss = (text, file, line, column, e) => { const b = document.getElementById('amiss') || document.body.appendChild(Object.assign(document.createElement('p'), {id: 'amiss'})); b.style.cssText = 'position:fixed;left:5%;right:5%;top:5%;margin:0;padding:12px;font-size:24px;background:#1f1714d9;pointer-events:none'; b.textContent = `Something went wrong. If the game stands still, press triangle to reload the page. ${String(file).split('/').pop()}:${line}:${column}` + wrong(e || text); clearTimeout(b.gone); b.gone = setTimeout(() => b.remove(), 20000) }
 if (!AbortSignal.timeout) AbortSignal.timeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal }   // Safari before 16
-if (ps5) document.write('<script src="plain.js"><\/script>')   // its own engine, whatever its browser says of WebGL and WebAssembly; nobody else gets it
+if (ps5) document.write('<script src="plain.js?2"><\/script>')   // its own engine, whatever its browser says of WebGL and WebAssembly; nobody else gets it
 </script>
 <script src="three.min.js"></script>
-<script src="fights.js"></script>
-<script src="page.js"></script>
+<script src="fights.js?2"></script>
+<script src="page.js?2"></script>
 <script>
 (function () {   // not a plain block: WebKit before 2.44, as on the PlayStation 5, loses the names around a function declared in one
 const $ = id => document.getElementById(id), T = window.THREE
@@ -215,6 +215,15 @@ const swap = (name, a, b) => { const s = T.ShaderChunk[name]; if (!s.includes(a)
 swap('fog_pars_vertex', 'float vFogDepth', 'vec3 vFogDepth'); swap('fog_vertex', '- mvPosition.z', 'mvPosition.xyz')
 swap('fog_pars_fragment', 'float vFogDepth', 'vec3 vFogDepth'); swap('fog_fragment', 'fogFar, vFogDepth', 'fogFar, length(vFogDepth)')
 swap('shadowmap_pars_fragment', 'return shadow;', 'vec2 rim = abs(shadowCoord.xy * 2.0 - 1.0); return mix(shadow, 1.0, smoothstep(0.75, 1.0, max(rim.x, rim.y)));')
+// A fighter is one mesh whose corners each know their part. Where the parts are stands in one picture for everyone: three dots a part, the rows of its matrix, and 32 parts a line.
+// `bindMatrix`, which three.js sends along for each fighter, tells the shader where its own begin and how many lines there are.
+T.ShaderChunk.skinning_pars_vertex = `#ifdef USE_SKINNING
+  attribute float part; uniform mat4 bindMatrix; uniform highp sampler2D boneTexture;
+  vec4 row(float k) { float i = bindMatrix[0][0] + part, y = floor(i / 32.0); return texture2D(boneTexture, vec2(((i - y * 32.0) * 3.0 + k + 0.5) / 96.0, (y + 0.5) / bindMatrix[0][1])); }
+#endif`
+T.ShaderChunk.skinbase_vertex = '#ifdef USE_SKINNING\nvec4 rowX = row(0.0), rowY = row(1.0), rowZ = row(2.0);\n#endif'
+T.ShaderChunk.skinnormal_vertex = '#ifdef USE_SKINNING\nobjectNormal /= max(rowX.xyz * rowX.xyz + rowY.xyz * rowY.xyz + rowZ.xyz * rowZ.xyz, 1e-9); objectNormal = vec3(dot(rowX.xyz, objectNormal), dot(rowY.xyz, objectNormal), dot(rowZ.xyz, objectNormal));\n#endif'
+T.ShaderChunk.skinning_vertex = '#ifdef USE_SKINNING\n{ vec4 p = vec4(transformed, 1.0); transformed = vec3(dot(rowX, p), dot(rowY, p), dot(rowZ, p)); }\n#endif'
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1, 0.08, 180)
 camera.rotation.order = 'YXZ'
 scene.fog = new T.Fog(0, 45, 135)
@@ -256,7 +265,7 @@ const dressed = (kind, more = {}) => {
   }
   return m
 }
-const lit = dressed('lit'), thin = dressed('thin'), blades = dressed('grass', {side: T.DoubleSide})
+const lit = dressed('lit'), thin = dressed('thin'), worn = [dressed('lit'), dressed('thin')], cast = new T.MeshDepthMaterial({depthPacking: T.RGBADepthPacking}), blades = dressed('grass', {side: T.DoubleSide})
 const raw = (vertex, fragment, more) => new T.ShaderMaterial({extensions: {derivatives: true}, uniforms: {...light, ...more.uniforms}, vertexShader: vertex, fragmentShader: fragment, transparent: !!more.transparent, depthTest: more.depthTest !== false, depthWrite: false})
 const hearth = new T.PointLight(srgb(1, 0.55, 0.22), 0, 16, 1.6); scene.add(hearth)   // the nearest lit fire warms what stands by it
 const dome = new T.Mesh()
@@ -273,6 +282,29 @@ function takeMesh(kind, a = 0, b = 0) {
   g.setIndex(new T.BufferAttribute(new Uint32Array(buf, W.meshPtr(3), W.indexCount()).slice(), 1))
   g.computeBoundingSphere()
   return g
+}
+const view = new T.Frustum(), eyes = new T.Matrix4(); let viewed = -1, viewer
+/// Of its triangles from the `soil`th index on, a square of land draws only those from the first to the last of its 16 tiles in sight, of the eye or of the sun: a square is 40 m wide and the near picture ends 15 m ahead.
+/// `simple`: other triangles from the same corners, drawn instead of those while `m.simple` is set.
+function tiled(m, soil = 0, simple) {
+  const g = m.geometry, all = g.index.array, p = g.attributes.position.array, lists = [], index = new Uint32Array(all.length + (simple?.length ?? 0)); if (all.length <= soil) return m.visible = m.castShadow = false
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9, start = soil; for (let i = soil; i < all.length; i++) { const x = p[all[i] * 3], z = p[all[i] * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z }
+  index.set(all.subarray(0, soil)); const of = (a, b, c, low, high) => Math.min(3, ((a + b + c) / 3 - low) / (high - low) * 4 | 0)
+  for (const old of simple ? [all.subarray(soil), simple] : [all.subarray(soil)]) {
+    const key = new Uint8Array(old.length / 3), first = new Uint32Array(17), ends = Array.from({length: 16}, () => [1e9, 1e9, 1e9, -1e9, -1e9, -1e9])
+    for (let t = 0; t < key.length; t++) { const a = old[t * 3] * 3, b = old[t * 3 + 1] * 3, c = old[t * 3 + 2] * 3, x = of(p[a], p[b], p[c], x0, x1), z = of(p[a + 2], p[b + 2], p[c + 2], z0, z1); first[(key[t] = x & 1 | (z & 1) << 1 | (x & 2) << 1 | (z & 2) << 2) + 1]++ }   // so that neighbours lie near each other
+    for (let k = 0; k < 16; k++) first[k + 1] += first[k]
+    const next = first.slice(); for (let t = 0; t < key.length; t++) { const to = start + next[key[t]]++ * 3, e = ends[key[t]]; for (let n = 0; n < 3; n++) { const v = index[to + n] = old[t * 3 + n]; for (let i = 0; i < 3; i++) { const w = p[v * 3 + i]; if (w < e[i]) e[i] = w; if (w > e[i + 3]) e[i + 3] = w } } }
+    lists.push({start, first, boxes: ends.map(e => new T.Box3(new T.Vector3(...e), new T.Vector3(...e.slice(3))).expandByScalar(0.2))}); start += old.length   // the wind bends what stands there
+  }
+  g.setIndex(new T.BufferAttribute(index, 1))
+  const trim = (camera, group) => {
+    if (m.hid) return; if (group?.start === 0) return g.setDrawRange(0, soil)
+    if (viewed !== renderer.info.render.frame || viewer !== camera) { viewed = renderer.info.render.frame; viewer = camera; view.setFromProjectionMatrix(eyes.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)) }
+    const {start, first, boxes} = lists[m.simple ? 1 : 0]; let a = 16, b = 0; for (let k = 0; k < 16; k++) if (first[k] < first[k + 1] && view.intersectsBox(boxes[k])) { a = Math.min(a, k); b = k + 1 }
+    g.setDrawRange(a < b ? start + first[a] * 3 : 0, a < b ? (first[b] - first[a]) * 3 : 0)
+  }
+  m.onBeforeRender = (r, s, camera, geometry, material, group) => trim(camera, group); m.onBeforeShadow = (r, o, c, camera, geometry, material, group) => trim(camera, group)
 }
 function solid(g, material = lit, shadow = true) { const m = new T.Mesh(g, material); m.castShadow = shadow; m.receiveShadow = shadow; return m }
 function empty(group) { group.traverse(o => o.geometry && o.geometry.dispose()); group.clear() }
@@ -297,51 +329,163 @@ function buildSky() {
   sparkGeo = takeMesh(6); if (bare) renderer.spark = sparkGeo
 }
 const tried = {}   // shapes worked out here for plain.js, by looks
-/// The shapes of a fighter. For plain.js they were worked out beforehand; a look it does not know is worked out here.
-function body(kind, f, p) {
-  if (!bare) return takeMesh(kind, f, p)
+/// The shapes of a fighter for plain.js were worked out beforehand; a look it does not know is worked out here.
+function piece(kind, f, p) {
   const look = W.looks(f), made = renderer.bodies?.get(look); if (!made) return tried[[look, kind, p]] ??= takeMesh(kind, f, p)
   return Object.assign(new T.BufferGeometry(), {solids: kind === 11 ? made.still : made.parts[p], index: true})
 }
+const apart = bare || !renderer.capabilities.floatVertexTextures   // where a corner cannot look up its part, as with WebGL 1 on old phones, each part is a shape of its own
+const skeleton = {boneTexture: null, update() {}}, figures = new Map()   // where all parts of all fighters are; the shapes by look, which all foes who look the same share
+/// All parts of a fighter as one shape. `lists`: which triangles to draw, the fine ones and then ever simpler ones, each with how many metres it may be off.
+function figure(f) {
+  const look = W.looks(f), had = figures.get(look); if (had) return had
+  const all = Array.from({length: W.partCount(f)}, (_, p) => takeMesh(1, f, p)), g = new T.BufferGeometry(), join = (Kind, n, each) => { const a = new Kind(n); let at = 0; all.forEach((b, p) => { const more = each(b, p); a.set(more, at); at += more.length }); return a }
+  const corners = all.reduce((n, b) => n + b.attributes.stuff.count, 0); let from = 0
+  for (const k of ['position', 'normal', 'color', 'stuff']) { const n = all[0].attributes[k].itemSize; g.setAttribute(k, new T.BufferAttribute(join(Float32Array, corners * n, b => b.attributes[k].array), n)) }
+  g.setAttribute('part', new T.BufferAttribute(join(Float32Array, corners, (b, p) => new Float32Array(b.attributes.stuff.count).fill(p)), 1))
+  const count = all.reduce((n, b) => n + b.index.count, 0)   // and room behind them for the simpler ones, or the chip would need a new list in the middle of a fight
+  g.setIndex(new T.BufferAttribute(join(Uint32Array, count + Math.max(count * 1.25 | 0, 120000), b => { const i = b.index.array.map(v => v + from); from += b.attributes.stuff.count; return i }), 1))
+  g.balls = all.map(b => b.boundingSphere); g.lists = [{start: 0, count, off: 0}]; g.still = takeMesh(11, f)
+  figures.set(look, g); return g
+}
+/// Simpler versions of a shape for far away and for shadows: corner after corner slides along an edge onto its neighbour, where the shape, its colours and its light suffer least
+/// (Garland and Heckbert). They use the corners of the fine shape, so each is only another list of triangles. `off`: by how many metres each may be wrong. Runs in a Worker, so it uses nothing from around it.
+function thinned(pos, nor, col, stuff, part, index, off) {
+  const V = stuff.length, at = new Int32Array(V), next = new Int32Array(V), known = new Map(), out = [], tone = Float32Array.from(col, Math.sqrt), {abs, sqrt, round} = Math
+  for (let v = 0; v < V; v++) {   // corners in one place that differ in light or colour move together
+    const i = v * 3, k = round(pos[i] * 4000) * 73856093 ^ round(pos[i + 1] * 4000) * 19349663 ^ round(pos[i + 2] * 4000) * 83492791 ^ part[v] * 2654435, o = known.get(k)
+    if (o !== undefined && part[o] === part[v] && abs(pos[o * 3] - pos[i]) + abs(pos[o * 3 + 1] - pos[i + 1]) + abs(pos[o * 3 + 2] - pos[i + 2]) < 9e-4) { at[v] = o; next[v] = next[o]; next[o] = v } else { known.set(k, v); at[v] = next[v] = v }
+  }
+  const Q = new Float64Array(V * 11), first = new Int32Array(V + 1), fill = new Int32Array(V + 1), to = new Int32Array(V), go = new Int32Array(V), cost = new Float32Array(V), held = new Uint8Array(V), rows = new Int32Array(1026)
+  let f = Uint32Array.from(index), n = f.length, x = 0, y = 0, z = 0, d = 0
+  const cross = (a, b, c) => { a *= 3; b *= 3; c *= 3; const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], wx = pos[c] - pos[a], wy = pos[c + 1] - pos[a + 1], wz = pos[c + 2] - pos[a + 2]; x = uy * wz - uz * wy; y = uz * wx - ux * wz; z = ux * wy - uy * wx; return sqrt(x * x + y * y + z * z) }
+  const plane = (v, a, b, c, w) => { const q = v * 11, d = -(a * pos[v * 3] + b * pos[v * 3 + 1] + c * pos[v * 3 + 2]); Q[q] += w * a * a; Q[q + 1] += w * a * b; Q[q + 2] += w * a * c; Q[q + 3] += w * a * d; Q[q + 4] += w * b * b; Q[q + 5] += w * b * c; Q[q + 6] += w * b * d; Q[q + 7] += w * c * c; Q[q + 8] += w * c * d; Q[q + 9] += w * d * d }
+  const error = (a, b) => { const q = a * 11, X = pos[b * 3], Y = pos[b * 3 + 1], Z = pos[b * 3 + 2]; return abs(X * (Q[q] * X + 2 * (Q[q + 1] * Y + Q[q + 2] * Z + Q[q + 3])) + Y * (Q[q + 4] * Y + 2 * (Q[q + 5] * Z + Q[q + 6])) + Z * (Q[q + 7] * Z + 2 * Q[q + 8]) + Q[q + 9]) / (Q[q + 10] + 1e-12) }
+  /// How unlike two corners look, 0 to 1: what they are made of, their colour, the way they face, which shows most on metal: long edges there make streaks.
+  const tint = (a, b) => { a *= 3; b *= 3; return 1.2 * (abs(tone[a] - tone[b]) + abs(tone[a + 1] - tone[b + 1]) + abs(tone[a + 2] - tone[b + 2])) }
+  const unlike = (a, b) => { if (stuff[a] !== stuff[b]) return 1; const shiny = stuff[a] === 1 ? 2 : 0.15, t = tint(a, b); a *= 3; b *= 3; return Math.min(1, (shiny > 1 ? 0.12 : 0) + t + shiny * sqrt(2 * abs(1 - nor[a] * nor[b] - nor[a + 1] * nor[b + 1] - nor[a + 2] * nor[b + 2]))) }
+  const twin = (a, b) => { let w = b, best = b; d = 9; do { const e = unlike(a, w); if (e < d) { d = e; best = w } w = next[w] } while (w !== b); return best }   // the corner at `b` most like `a`, and in `d` how unlike it still is
+  const gather = () => { first.fill(0); for (let i = 0; i < n; i++) first[at[f[i]] + 1]++; for (let v = 0; v < V; v++) first[v + 1] += first[v]; fill.set(first); const on = new Int32Array(n); for (let i = 0; i < n; i++) on[fill[at[f[i]]]++] = i - i % 3; return on }   // the triangles round each corner
+  let on = gather()
+  for (let t = 0; t < n; t += 3) {
+    const a = at[f[t]], b = at[f[t + 1]], c = at[f[t + 2]], l = cross(a, b, c); if (l < 1e-12) continue; const nx = x / l, ny = y / l, nz = z / l
+    for (let m = 0; m < 3; m++) {
+      const v = m ? m > 1 ? c : b : a, w = m ? m > 1 ? a : c : b, u = m ? m > 1 ? b : a : c; plane(v, nx, ny, nz, l); Q[v * 11 + 10] += l
+      let open = true; for (let k = first[v]; k < first[v + 1] && open; k++) { const o = on[k]; const p = at[f[o]], q = at[f[o + 1]], r = at[f[o + 2]]; if (p !== w && q !== w && r !== w || p === u || q === u || r === u) continue; const e = cross(p, q, r); open = nx * x + ny * y + nz * z < -0.4 * e }
+      const i = f[t + m], j = f[t + (m + 1) % 3], k = f[t + (m + 2) % 3], hem = open ? 1 : Math.max(unlike(i, j) < 0.05 ? Math.min(unlike(i, k), unlike(j, k)) : 0, Math.min(1, tint(i, k), tint(j, k)) - tint(i, j)); if (hem < 0.08) continue
+      const dx = pos[w * 3] - pos[v * 3], dy = pos[w * 3 + 1] - pos[v * 3 + 1], dz = pos[w * 3 + 2] - pos[v * 3 + 2], s = sqrt(dx * dx + dy * dy + dz * dz); for (const o of [v, w]) plane(o, (ny * dz - nz * dy) / s, (nz * dx - nx * dz) / s, (nx * dy - ny * dx) / s, s * s * hem)   // an open edge keeps its line, also that of a cloth with a back of its own, so does a sharp one, such as a blade's, and one where the colour changes
+    }
+  }
+  // What is long and thin, such as a blade, a staff or a string, is held to a fifth of its width: it would vanish first, and far away it tells most.
+  const up = at.slice(), root = v => { while (up[v] !== v) v = up[v] = up[up[v]]; return v }, box = new Map(), cap = new Float32Array(V).fill(1)
+  for (let t = 0; t < n; t += 3) { const a = root(at[f[t]]); up[root(at[f[t + 1]])] = a; up[root(at[f[t + 2]])] = a }
+  for (let v = 0; v < V; v++) { const r = root(at[v]); let b = box.get(r); if (!b) box.set(r, b = [9, 9, 9, -9, -9, -9]); for (let m = 0; m < 3; m++) { const p = pos[v * 3 + m]; if (p < b[m]) b[m] = p; if (p > b[m + 3]) b[m + 3] = p } }
+  for (const [r, b] of box) { const [, wide, long] = [0, 1, 2].map(m => b[m + 3] - b[m]).sort((a, b) => a - b); if (long > 0.4 && long > wide * 4) cap[r] = (wide / 5) ** 2 }
+  for (let v = 0; v < V; v++) cap[v] = cap[root(at[v])]
+  for (const most of off) {
+    const limit = most * most
+    for (let turn = 0; turn < 40; turn++) {
+      if (turn || out.length) on = gather()
+      cost.fill(1e9); held.fill(0); rows.fill(0); for (let v = 0; v < V; v++) to[v] = v
+      for (let i = 0; i < n; i++) for (let t = i - i % 3, m = 0, a = at[f[i]]; m < 3; m++) {   // each corner's cheapest way out
+        const b = at[f[t + m]]; if (b === a) continue; let e = error(a, b); if (e > limit || e > cap[a] || e >= cost[a]) continue
+        twin(f[i], b); const X = pos[a * 3] - pos[b * 3], Y = pos[a * 3 + 1] - pos[b * 3 + 1], Z = pos[a * 3 + 2] - pos[b * 3 + 2]; e += (X * X + Y * Y + Z * Z) * d * d * 0.25; if (e < cost[a]) { cost[a] = e; go[a] = b }
+      }
+      let many = 0; const row = v => 1 + (sqrt(cost[v]) / most * 1023 | 0); for (let v = 0; v < V; v++) if (cost[v] <= limit) { rows[row(v)]++; many++ }
+      for (let k = 0; k < 1025; k++) rows[k + 1] += rows[k]; const list = new Int32Array(many); for (let v = 0; v < V; v++) if (cost[v] <= limit) list[rows[row(v) - 1]++] = v
+      let gone = 0
+      for (const a of list) {
+        const b = go[a]; if (held[a] || held[b]) continue; let ok = true
+        for (let k = first[a]; k < first[a + 1] && ok; k++) {   // no triangle may turn over
+          const t = on[k], p = to[at[f[t]]], q = to[at[f[t + 1]]], r = to[at[f[t + 2]]]; if (p === b || q === b || r === b || p === q || q === r || p === r) continue
+          const l = cross(p, q, r), nx = x, ny = y, nz = z, s = cross(p === a ? b : p, q === a ? b : q, r === a ? b : r); ok = nx * x + ny * y + nz * z > 0.25 * l * s
+        }
+        if (!ok) continue
+        for (let m = 0; m < 11; m++) Q[b * 11 + m] += Q[a * 11 + m]; to[a] = b; held[a] = held[b] = 1; gone++
+      }
+      let k = 0
+      for (let t = 0; t < n; t += 3) {
+        const a = to[at[f[t]]], b = to[at[f[t + 1]]], c = to[at[f[t + 2]]]; if (a === b || b === c || a === c) continue
+        for (let m = 0; m < 3; m++) { const v = f[t + m], w = to[at[v]]; f[k++] = w === at[v] ? v : twin(v, w) }
+      }
+      n = k; if (gone < n * 0.002) break
+    }
+    out.push(f.slice(0, n))
+  }
+  return out
+}
+let thinner, thinning = false; const OFF = [0.0015, 0.004, 0.010, 0.025]
+const chores = []   // small jobs, one with each picture, that would hold a fight up if done at once
+const porter = Object.assign(new T.Mesh(undefined, lit), {visible: false, frustumCulled: false, boundingSphere: new T.Sphere(), onBeforeRender: () => porter.geometry.setDrawRange(0, 0)}); scene.add(porter)   // three.js only sends what it draws, so this draws nothing of it
+/// Has a Worker make the simpler shapes of whoever is here, the finest first. Until they come, everyone is drawn in full. The way there and to the graphics chip is a megabyte or five, so they go in pieces.
+/// shortcut: so they stay where a page may not have a Worker, make the shapes beforehand like those for plain.js if such a device turns up.
+function simplify() {
+  const [look, g] = thinning ? [] : [...figures].filter(([, g]) => !g.sent).sort(([, a], [, b]) => b.lists[0].count - a.lists[0].count)[0] ?? []; if (!g) return
+  try { thinner ??= new Worker(URL.createObjectURL(new Blob([`${thinned}\nlet all = []\nonmessage = e => { if (all.push(e.data) < 7) return; const l = thinned(...all), one = new Uint32Array(l.reduce((n, a) => n + a.length, 0)); let at = 0; for (const a of l) { one.set(a, at); at += a.length } all = []; postMessage([one, l.map(a => a.length)], [one.buffer]) }`]))) } catch { return }
+  const {position: p, normal: n, color: c, stuff: s, part} = g.attributes, {index, lists: [{count: fine}]} = g; thinning = g.sent = true
+  thinner.onmessage = ({data: [one, counts]}) => {
+    let at = 0, start = fine, skip = 0; while (one.length - at > index.array.length - fine) at += counts[skip++]   // the finest stay away should there be no room
+    const lists = counts.slice(skip).map((count, i) => ({start: (start += count) - count, count, off: OFF[i + skip]})), first = at
+    const lay = () => {
+      if (figures.get(look) !== g) return; if (at === one.length) return g.lists = [g.lists[0], ...lists]
+      const piece = one.subarray(at, at + 65536), to = fine + at - first; at += piece.length; index.array.set(piece, to); index.addUpdateRange(to, piece.length); index.needsUpdate = true; porter.geometry = g; porter.visible = true; chores.push(lay)
+    }
+    chores.push(lay); thinning = false; simplify()
+  }
+  chores.push(...[p.array, n.array, c.array, s.array, part.array].map(a => () => thinner.postMessage(a)), () => { const a = index.array.slice(0, fine); thinner.postMessage(a, [a.buffer]) }, () => thinner.postMessage(OFF))
+}
 let foes = ''   // the land, the fires lit and the number of the foes in `rigs`: when these stay the same, so do their shapes
 function buildRigs(count, key) {
-  const n = W.foeCount(), kept = (key += ' ' + n) === foes ? rigs.slice(1, 1 + n) : []; foes = n ? key : ''
-  for (const r of rigs) if (!kept.includes(r)) { r.root.traverse(o => o.geometry && o.geometry !== sparkGeo && o.geometry.dispose()); actors.remove(r.root) }
+  const n = W.foeCount(), kept = (key += ' ' + n) === foes ? rigs.slice(1, 1 + n) : [], looks = Array.from({length: count}, (_, f) => W.looks(f)); foes = n ? key : ''
+  for (const r of rigs) if (!kept.includes(r)) { if (apart) r.root.traverse(o => o.geometry && o.geometry !== sparkGeo && o.geometry.dispose()); actors.remove(r.root) }
+  for (const [look, g] of figures) if (!looks.includes(look)) { g.dispose(); g.still.dispose(); figures.delete(look) }
   rigs = []
   for (let f = 0; f < count; f++) {
     if (f && kept[f - 1]) { rigs.push(kept[f - 1]); continue }
-    const root = new T.Group(), glint = solid(sparkGeo, glow, false), parts = []
+    const root = new T.Group(), glint = solid(sparkGeo, glow, false), parts = []; let body
     root.add(glint)
-    for (let p = 0; p < W.partCount(f); p++) { const m = solid(body(1, f, p), f ? thin : lit); m.matrixAutoUpdate = false; root.add(m); parts.push(m) }
-    const still = solid(body(11, f)); root.add(still)
-    actors.add(root); rigs.push({root, glint, parts, still})
+    if (apart) for (let p = 0; p < W.partCount(f); p++) { const m = solid(piece(1, f, p), f ? thin : lit); m.matrixAutoUpdate = false; root.add(m); parts.push(m) }
+    else {
+      const g = figure(f), show = l => g.setDrawRange(l.start, l.count); body = solid(g, worn[f ? 1 : 0])
+      root.add(Object.assign(body, {isSkinnedMesh: true, skeleton, bindMatrix: new T.Matrix4(), boundingSphere: new T.Sphere(), customDepthMaterial: cast, onBeforeRender: () => show(g.lists[r.level] ?? g.lists[0]), onBeforeShadow: () => show(g.lists[3] ?? g.lists[0])}))   // in a shadow a centimetre is half a dot
+    }
+    const still = solid(apart ? piece(11, f) : body.geometry.still); root.add(still)
+    const r = {root, glint, parts, still, body, level: 0, big: 1}; actors.add(root); rigs.push(r)
   }
+  if (apart) return
+  let from = 0; for (const r of rigs) { r.from = from; from += r.body.geometry.balls.length }
+  const lines = Math.ceil(from / 32); skeleton.boneTexture?.dispose(); skeleton.boneTexture = new T.DataTexture(new Float32Array(lines * 384), 96, lines, T.RGBAFormat, T.FloatType)
+  for (const r of rigs) { r.body.bindMatrix.elements[0] = r.from; r.body.bindMatrix.elements[1] = lines }
+  simplify()
 }
 let rising = null   // the land being raised: {index, done}. A tap that wants the same one waits for it
 const raise = index => { if (rising?.index !== index) { const r = rising = {index}; r.done = buildLand(r).finally(() => { if (rising === r) rising = null }) } return rising.done }
 async function buildLand(mine) {
-  landIndex = -1; empty(land); flames = []; lawns = []; squares.length = 0
+  const lay = (...all) => { for (const {geometry: g} of all) g.attributes.position.onUpload(() => g.given = true); land.add(...all) }   // at once, as what is there is drawn while the rest is made
+  landIndex = -1; empty(land); cold = []; flames = []; lawns = []; squares.length = 0
   if (bare) { const l = await fetchRules(`plain-land${mine.index}.wasm`); if (mine !== rising) return; renderer.raise(l, mine.index); renderer.flame = blaze }
   const brazier = bare ? tried.brazier ??= takeMesh(2) : takeMesh(2), fire = takeMesh(3)
   for (let i = 0; i < 5; i++) {
     W.ground(i); const p = new Float32Array(W.memory.buffer, W.outPtr(), 3)
     const b = solid(brazier, thin), f = solid(fire, blaze, false)
-    b.position.fromArray(p); f.position.set(p[0], p[1] + 1.35, p[2]); f.visible = false; land.add(b, f); flames.push(f)
+    b.position.fromArray(p); f.position.set(p[0], p[1] + 1.35, p[2]); f.visible = false; lay(b, f); flames.push(f)
   }
   if (bare) { landIndex = mine.index; return }
-  land.add(solid(takeMesh(12), wet, false))
+  const sea = takeMesh(12), water = solid(sea, [wet, wet], false), i = sea.index.array; i.set([...i.slice(-24), ...i.slice(0, -24)]); sea.addGroup(0, 24, 0); sea.addGroup(24, Infinity, 1); tiled(water, 24); lay(water)   // the four sheets out to the horizon first
   const bed = new T.PlaneGeometry(840, 840).rotateX(-Math.PI / 2).translate(0, -7.05, 0), s = srgb(0.5, 0.44, 0.3)   // the sea floor goes on past the edge of the map
-  bed.setAttribute('color', new T.BufferAttribute(new Float32Array(Array(4).fill([s.r, s.g, s.b]).flat()), 3)); bed.setAttribute('stuff', new T.BufferAttribute(new Float32Array(4).fill(9), 1)); land.add(solid(bed, lit, false))
+  bed.setAttribute('color', new T.BufferAttribute(new Float32Array(Array(4).fill([s.r, s.g, s.b]).flat()), 3)); bed.setAttribute('stuff', new T.BufferAttribute(new Float32Array(4).fill(9), 1)); lay(solid(bed, lit, false))
   let t = performance.now()
   for (let z = 0; z < 8; z++) for (let x = 0; x < 8; x++) {
     const near = takeMesh(0, x, z), soil = W.soil(); near.addGroup(0, soil, 0); near.addGroup(soil, Infinity, 1)   // the ground itself always stays
-    const pair = [solid(near, [lit, thin]), solid(takeMesh(10, x, z))]; land.add(...pair); squares.push(pair)
-    const lawn = solid(takeMesh(9, x, z), blades, false); lawn.receiveShadow = true; land.add(lawn); lawns.push(lawn)
+    const pair = [solid(near, [lit, thin]), solid(takeMesh(10, x, z))]; tiled(pair[0], soil); lay(...pair); squares.push(pair)
+    const lawn = solid(takeMesh(9, x, z), blades, false), {array: a} = lawn.geometry.index; if (!a.length) continue
+    tiled(lawn, 0, Uint32Array.from({length: a.length / 3}, (_, i) => a[(i / 3 | 0) * 9] + [0, 1, 4][i % 3])); lawn.receiveShadow = true; lay(lawn); lawns.push(lawn)   // far away a blade is one triangle
     if (performance.now() - t > 12) { await new Promise(r => setTimeout(r)); if (mine !== rising) return; t = performance.now() }
   }
   for (const o of land.children) if (!flames.includes(o)) { o.updateMatrix(); o.matrixAutoUpdate = false }
-  landIndex = mine.index
+  chill(); landIndex = mine.index
 }
+const chill = () => { const away = o => o.geometry.boundingSphere.center.distanceToSquared(camera.position); cold = land.children.filter(o => o.geometry.boundingSphere && !flames.includes(o)).sort((a, b) => away(b) - away(a)) }
 
 // Blade ribbon
 const ribbon = new T.BufferGeometry()
@@ -366,21 +510,46 @@ function burst(at, dir, color, count) {
 function flash(at, life) { if (bare) motes.push({p: new T.Vector3(...at), v: new T.Vector3(), c: white, life, kind: 3, new: true}) }
 function drift(dt) {
   for (let i = motes.length - 1; i >= 0; i--) { const m = motes[i]; m.life -= m.new ? 0 : dt; m.new = false; if (m.life <= 0) motes.splice(i, 1); else { m.v.y -= 9 * dt; m.p.addScaledVector(m.v, dt) } }
+  dust.visible = motes.length > 0; if (!dust.visible && !bare) return   // or nothing would be sent to the graphics chip 60 times a second
   const {position, color} = moteGeo.attributes
   motes.forEach((m, i) => { m.p.toArray(position.array, i * 3); m.c.toArray(color.array, i * 3); if (bare) moteGeo.fly.set([m.v.x, m.v.y, m.v.z, m.kind + m.life], i * 4) })
   position.needsUpdate = color.needsUpdate = true; moteGeo.setDrawRange(0, motes.length)
 }
 
-/// Places everything from the numbers Bridge.swift wrote, in the same order. Returns this frame's events.
-const spot = new T.Vector3(), sunX = new T.Vector3(0, 1, 0).cross(toSun).normalize(), sunY = toSun.clone().cross(sunX)
+// On the PlayStation, where a step of the rules takes milliseconds, those of a fight run on a core of their own, the `aide`; see `serve` in plain.js. A picture shows what the last one asked for while the next is worked out. All their memory goes there when a fight
+// begins or goes on and comes back for a pause, so the page's own copy, `W`, serves menus, shop and saves as ever, and goes on alone should the aide fall silent.
+let aide = null, away = null, feats = '', after = []   // `away`, while the memory is there: `o` and `next`, the numbers on the screen and the answer that came since; `feats`: the deeds it told of last; `after`: what waits for the memory to be back
+/// A console without the memory for a second copy ends the page: written down first, and not tried a third time until its software changes.
+function hire(rules) {
+  const note = n => { try { localStorage.setItem('aide', renderer.console + ' ' + n) } catch {} }; let n = 0, w
+  try { const [version, k] = localStorage.getItem('aide').split(' '); if (version === renderer.console) n = +k || 0 } catch {}
+  if (n > 1) return; note(n + 1); addEventListener('pagehide', () => { if (n >= 0) note(n) })
+  try { w = new Worker('plain.js?2') } catch { n = -1; return note(0) }
+  w.lose = w.onerror = w.onmessageerror = e => { e?.preventDefault(); console.error(e?.message ?? 'no answer'); n = -1; w.terminate(); aide = away = null; for (const f of after.splice(0)) f() }
+  w.onmessage = ({data: m}) => {
+    if (m === 'ready') { const memory = flit(W); return w.postMessage({memory, ask: [0.1, 0, 1, 0, 0, 5], buf: new ArrayBuffer(131072)}, [memory]) }   // one picture for nothing: it takes this browser ten times as long as any later one, and shows whether there is memory for it before a fight does
+    if (!aide) { aide = w; n = -1; return note(0) } if (!away) return
+    away.stuck = 0; if (m.words) { away.next = m; if (away.late) tick(performance.now(), true) }
+    if (m.gains) gain(m.gains); if (m.deeds && m.deeds !== feats) { feats = m.deeds; deeds() }
+    if (m.home && away.next) { const {o, words} = away.next; away.o = o; act(words, 0) }   // it was at work on one more when the pause came
+    if (m.memory) pour(W, m.memory); if (m.home) { away = null; showSkills(); for (const f of after.splice(0)) f() }
+  }
+  w.postMessage({rules}, [rules])   // as bytes: WebKit's Workers cannot load what lies under a blob's address
+}
+const comeHome = () => { if (away && !away.home) { away.home = true; aide.postMessage({home: true}) } }, athome = f => () => { away ? after.push(f) : f() }
+
+/// The numbers Bridge.swift wrote for the picture. One view for all pictures; when the rules' memory grows it stands elsewhere.
+let sheet; const told = () => away?.o ? away.o : sheet?.buffer === W.memory.buffer ? sheet : sheet = new Float32Array(W.memory.buffer, W.outPtr(), 32768)
+/// Places everything from them, in the same order. Returns this frame's events.
+const turn = new T.Matrix4(), ball = new T.Sphere(), spot = new T.Vector3(), sunX = new T.Vector3(0, 1, 0).cross(toSun).normalize(), sunY = toSun.clone().cross(sunX)
 function draw() {
-  const o = new Float32Array(W.memory.buffer, W.outPtr(), 32768), time = o[20]
+  const o = told(), time = o[20]
   camera.position.set(o[0], o[1], o[2]); camera.rotation.set(o[3], o[4], 0)
   camera.updateMatrixWorld(); hero3.value.set(o[8], o[9] + 1.1, o[10]).applyMatrix4(camera.matrixWorldInverse)
   if (hero3.value.length() < 1) hero3.value.z = 0   // seen through the hero's own eyes
-  const tint = srgb(o[5], o[6], o[7]); renderer.setClearColor(tint); light.sky.value.copy(tint); scene.fog.color.copy(tint)
+  const tint = light.sky.value.setRGB(o[5], o[6], o[7], T.SRGBColorSpace); renderer.setClearColor(tint); scene.fog.color.copy(tint)
   dome.position.copy(camera.position); dome.updateMatrixWorld()
-  motesIn.air.value.copy(srgb(o[27], o[28], o[29])); motesIn.size.value = o[30]; motesIn.fall.value = o[31]; motesIn.dimmer.value = o[32]; air.visible = quality < 4 && !steady
+  motesIn.air.value.setRGB(o[27], o[28], o[29], T.SRGBColorSpace); motesIn.size.value = o[30]; motesIn.fall.value = o[31]; motesIn.dimmer.value = o[32]; air.visible = quality < 4 && !steady
   spot.set(o[8] - Math.sin(o[4]) * 12, o[9], o[10] - Math.cos(o[4]) * 12)
   for (const a of [sunX, sunY]) { const d = spot.dot(a), t = 52 / 2048; spot.addScaledVector(a, Math.round(d / t) * t - d) }   // moves by whole shadow dots, so edges hold still
   for (const s of suns) { s.target.position.copy(spot); s.position.copy(spot).addScaledVector(toSun, 60) }
@@ -390,7 +559,7 @@ function draw() {
   const n = o[22]; trail.visible = n > 1
   if (n) {
     ribbon.attributes.position.array.set(o.subarray(at, at + n * 6))
-    for (let i = 0; i < n; i++) { const k = i / n * 0.55; for (const j of [0, 3]) ribbon.attributes.color.array.set([k ** 2.2, (k * 0.95) ** 2.2, (k * 0.85) ** 2.2], i * 6 + j) }
+    for (let i = 0; i < n; i++) { const k = i / n * 0.55; const c = ribbon.attributes.color.array; for (let j = i * 6; j < i * 6 + 6; j += 3) { c[j] = k ** 2.2; c[j + 1] = (k * 0.95) ** 2.2; c[j + 2] = (k * 0.85) ** 2.2 } }
     ribbon.attributes.position.needsUpdate = ribbon.attributes.color.needsUpdate = true; ribbon.setDrawRange(0, (n - 1) * 6); at += n * 6
   }
   marks.forEach((m, i) => { m.visible = i < o[24]; if (m.visible) { const [g, mat] = shapes[o[at++]]; m.geometry = g; m.material = mat; m.castShadow = mat === lit; place(m) } })
@@ -401,14 +570,22 @@ function draw() {
     if (!detail) continue
     r.root.position.set(o[at], o[at + 1], o[at + 2]); r.root.rotation.y = o[at + 3]
     r.glint.visible = o[at + 4] > 0; r.glint.position.set(o[at + 5], o[at + 6], o[at + 7]); r.glint.scale.setScalar(o[at + 8]); at += 9
-    for (const m of r.parts) { m.visible = detail > 1 && o[at++] > 0; if (detail > 1) place(m) }
+    if (apart) { for (const m of r.parts) { m.visible = detail > 1 && o[at++] > 0; if (detail > 1) place(m) } continue }
+    r.body.visible = detail > 1; if (detail < 2) continue
+    const {balls} = r.body.geometry, whole = r.body.boundingSphere.makeEmpty(), b = skeleton.boneTexture.image.data; let big = 0   // of the largest part: a giant's first one is the rock it has yet to throw, next to nothing
+    for (let p = 0, k = r.from * 12; p < balls.length; p++, k += 12, at += 12) {   // a part nobody may see has no size
+      big = Math.max(big, o[at + 1] ** 2 + o[at + 2] ** 2 + o[at + 3] ** 2)
+      if (o[at++] > 0) { for (let i = 0; i < 12; i++) { b[k + i] = o[at + i % 4 * 3 + (i >> 2)]; turn.elements[i + (i / 3 | 0)] = o[at + i] } whole.union(ball.copy(balls[p]).applyMatrix4(turn)) } else b.fill(0, k, k + 12)
+    }
+    r.big = Math.sqrt(big)
   }
+  if (!apart) skeleton.boneTexture.needsUpdate = true
   if (o[at] !== -7) throw Error('the page and the rules disagree about what is sent')
   flames.forEach((f, i) => { f.visible = (o[19] >> i & 1) > 0; f.scale.set(1 + Math.sin(time * 9 + i) * 0.1, 1 + Math.sin(time * 13 + i * 2) * 0.22, 1 + Math.cos(time * 11) * 0.1) })
   if (!steady) wind.value = time
   for (const [full, plain] of squares) full.visible = !(plain.visible = full.geometry.boundingSphere.center.distanceTo(camera.position) > W.plain())
-  for (const l of lawns) l.visible = quality < 4 && l.geometry.boundingSphere.distanceToPoint(camera.position) < W.lawn()
-  const fire = flames.filter(f => f.visible).sort((a, b) => a.position.distanceToSquared(camera.position) - b.position.distanceToSquared(camera.position))[0]
+  for (const l of lawns) { const d = l.geometry.boundingSphere.distanceToPoint(camera.position); l.visible = quality < 4 && d < W.lawn(); l.simple = d > 25 }
+  let fire, near = Infinity; for (const f of flames) { const d = f.position.distanceToSquared(camera.position); if (f.visible && d < near) { fire = f; near = d } }
   hearth.intensity = fire ? 26 + (steady ? 0 : 5 * Math.sin(time * 11) + 3 * Math.sin(time * 23)) : 0
   if (fire) hearth.position.copy(fire.position).y += 0.8
   return events
@@ -578,7 +755,7 @@ function grab() { document.activeElement?.blur(); if (by === 'keys' && !aiming()
 const over = (x, y) => keys.map(k => [k, Math.hypot(k.x - (set.lefty ? x : width - x), height - k.y - y) - k.d / 2]).sort((a, b) => a[1] - b[1])[0]
 function follow(dt) {
   if (!lead || !led()) return
-  const [x, y] = lead, u = x / width * 2 - 1, v = (height * 0.6 - y) / height, idle = over(x, y)[1] < 8 || $('leave').matches(':hover'), held = new Float32Array(W.memory.buffer, W.outPtr(), 17)[16] > 0
+  const [x, y] = lead, u = x / width * 2 - 1, v = (height * 0.6 - y) / height, idle = over(x, y)[1] < 8 || $('leave').matches(':hover'), held = told()[16] > 0
   const side = idle || Math.abs(u) < 0.14 ? 0 : (u - Math.sign(u) * 0.14) / 0.86, on = idle ? 0 : v > 0.04 ? Math.min(1, v / 0.16) : v < -0.26 ? -1 : 0
   if (!held) input.lx += side * (1 + Math.abs(side)) * 1.5 * dt * set.look
   const mx = held ? Math.round(side * 8) / 8 : 0, my = Math.round(on * 8) / 8; if (mx !== input.mx || my !== input.my) { input.mx = mx; input.my = my }
@@ -703,7 +880,14 @@ function hush() { waiting = []; bannerUntil = 0 }
 const saveKey = i => 'cleared-' + worlds[i][0]
 function saved(i) { try { const m = +localStorage.getItem(saveKey(i)) & 31; return m === 31 ? 0 : m } catch { return 0 } }   // a finished world starts afresh
 const write = (e, t) => { if (e.textContent !== t) e.textContent = t }, setText = (id, t) => write($(id), t), name = (id, t) => { if ($(id).textContent === t) return; setText(id, t); if (bare) snug($(id)) }   // on a key
-const readText = n => new TextDecoder().decode(new Uint8Array(W.memory.buffer, W.textPtr(), n)).split('\n')
+const decoder = new TextDecoder(), readText = n => decoder.decode(new Uint8Array(W.memory.buffer, W.textPtr(), n)).split('\n')
+let heardWords = [], bytes = new Uint8Array(16384), many = -1
+/// The words of a picture in play: the very same list as last time when they have not changed.
+function readWords(n) {
+  const now = new Uint8Array(W.memory.buffer, W.textPtr(), n); let i = n === many ? 0 : n; while (i < n && now[i] === bytes[i]) i++
+  if (i === n && n === many) return heardWords
+  bytes.set(now); many = n; return heardWords = readText(n)
+}
 
 const worldWords = () => { if (room) $('worldText').textContent = room.versus ? 'Everyone for themselves, all equally strong. First to fell five wins.' : 'Foes are tougher the more of you there are. Stand by a fallen friend and they get up.' }
 async function load() {
@@ -730,6 +914,7 @@ function deeds() {
   try {
     W.setDeeds(writeText(worlds.reduce((n, w, i) => n | (localStorage.getItem(saveKey(i)) & 31) << 5 * i, 0) + ';' + Math.max(...heroes.map((h, i) => best(i)))))
     W.setDeeds(writeText(localStorage.getItem('deeds') || ''))
+    if (feats) W.setDeeds(writeText(feats))
   } catch {}
   const [[save], ...all] = readText(W.deeds()).map(l => l.split('\t')); asks = all.map(a => a.map(Number)); try { localStorage.setItem('deeds', save) } catch {}
 }
@@ -761,14 +946,17 @@ function outfit() {
   const [[growth, , purse]] = readText(W.skills()).map(l => l.split('\t')); return [growth, parseInt(purse.split(';')[hero + 1]) || 0, kit()].join('|')
 }
 const arm = () => { if (room && !fight && played(hero)) tell({t: 'hero', hero, save: outfit()}) }
-/// Refreshes the skill trees and saves the hero's progress.
-function showSkills() {
-  const [[save, summary, purse], ...rest] = readText(W.skills()).map(l => l.split('\t'))
+/// Saves the hero's progress: the first line of `skills` in Bridge.swift.
+function gain([save, , purse]) {
   let kept; try { kept = localStorage.getItem(growthKey()) } catch {}; kept ??= grown[hero]
   // Experience comes first: another tab may have earned more. A fight begins with what was brought to it, so joined again it knows nothing of points spent since, and only its experience counts.
   grown[hero] = fight && parseInt(kept) ? kept.replace(/^\d+/, n => Math.max(n, parseInt(save))) : parseInt(kept) > parseInt(save) ? kept : save
   try { localStorage.setItem(growthKey(), grown[hero]) } catch {}
   bank(purse); deeds(); arm()
+}
+/// Refreshes the skill trees too.
+function showSkills() {
+  const [first, ...rest] = readText(W.skills()).map(l => l.split('\t')), summary = first[1]; gain(first); if (fight || playing && !paused) return   // what follows is only seen alone in a menu, and setPaused() asks again
   const spare = (summary.match(/(\d+) to spend/) || [])[1]
   for (const id of ['skills', 'learn']) $(id).textContent = spare ? `Skills (${spare})` : 'Skills'
   $('treeTitle').textContent = `${heroes[hero][0]}, ${summary[0].toLowerCase()}${summary.slice(1)}`
@@ -780,7 +968,7 @@ function showSkills() {
   document.querySelectorAll('.skill').forEach((b, i) => { const [name, rank, words, can] = rest[4 + i], [n, r] = b.querySelectorAll('span'); n.textContent = name; r.textContent = rank; b.lastChild.textContent = words; b.disabled = can !== '1'; b.classList.toggle('open', can === '1') })
   document.querySelectorAll('.able').forEach((p, i) => { const [name, words, open] = rest[16 + i]; p.firstChild.textContent = name; p.lastChild.textContent = words; p.classList.toggle('open', open === '1') })
 }
-for (const id of ['skills', 'learn']) $(id).onclick = () => { showSkills(); $('tree').hidden = false }
+for (const id of ['skills', 'learn']) $(id).onclick = athome(() => { showSkills(); $('tree').hidden = false })
 $('done').onclick = () => $('tree').hidden = true
 // The skills of the hero's weapon: tap one to see it done, then one of the four buttons to carry it there.
 const kitKey = (online = room) => (online ? 'online-' : 'skills-') + heroes[hero][0], kits = {}   // `kits`: for browsers that keep nothing
@@ -803,7 +991,7 @@ function showKit() {
   $('slots').querySelectorAll('button').forEach((b, i) => { const f = all.find(f => f[0] === slots[i]); b.textContent = f[1]; b.setAttribute('aria-disabled', !!now[4]); b.setAttribute('aria-label', `Button ${i + 1}, now ${f[1]}. ` + (now[4] ? `${now[1]} is not learned yet` : `Put ${now[1]} here`)) })
   $('slots').querySelector('p').textContent = now[4] ? 'Not learned yet.' : 'Tap a skill, then the button to carry it.'
 }
-for (const id of ['arms', 'swap']) $(id).onclick = () => { shown = 0; showKit(); $('kit').hidden = $('slots').hidden = false; $('menu').hidden = $('pause').hidden = true }
+for (const id of ['arms', 'swap']) $(id).onclick = athome(() => { shown = 0; showKit(); $('kit').hidden = $('slots').hidden = false; $('menu').hidden = $('pause').hidden = true })
 $('kitDone').onclick = () => { $('kit').hidden = $('slots').hidden = true; $('menu').hidden = playing; $('pause').hidden = !playing }
 // The merchant: one purse for all champions.
 const writeText = s => new TextEncoder().encodeInto(s, new Uint8Array(W.memory.buffer, W.textPtr(), 16384)).written
@@ -849,12 +1037,12 @@ function begin() {
   held = 0; fresh = false; half = !!fight; soon = tardy = 0; input.keys = set.first ? 64 : 0; wake(); sound('horn', 0.7); hush(); if (!fight?.versus) announce(ring ? 'The ring gives back whoever fell in it.\nHold it as long as you can.' : 'Five fires kept this land’s names.\nLight them again.')
   grab()
 }
-function setPaused(on) { if (!playing || paused && !$('result').hidden) return; paused = on; if (on) { letGo(); deeds() } $('pause').hidden = !on || !$('kit').hidden; $('learn').hidden = $('swap').hidden = !!room; $('quit').textContent = room ? 'Leave the server' : 'Main menu'; reset(); if (!on) { wake(); grab() } }
+function setPaused(on) { if (!playing || paused && !$('result').hidden) return; paused = on; if (on) { letGo(); if (away || fight) { deeds(); comeHome() } else showSkills() } $('pause').hidden = !on || !$('kit').hidden; $('learn').hidden = $('swap').hidden = !!room; $('quit').textContent = room ? 'Leave the server' : 'Main menu'; reset(); if (!on) { wake(); grab() } }
 for (const t of ['pointerup', 'touchend', 'click']) document.addEventListener(t, e => e.isTrusted && audio?.state !== 'running' && wake(), true)   // a call or Siri stops the sound too, and #pad gives no clicks
-$('start').onclick = () => room ? tell({t: 'start'}) : begin(); $('leave').onpointerup = $('leave').onclick = () => setPaused(true); $('resume').onclick = () => { if ($('result').hidden) return setPaused(false); if (room) return lobby(); finish(''); W.again(); setPaused(false); begin() }
+$('start').onclick = () => room ? tell({t: 'start'}) : begin(); $('leave').onpointerup = $('leave').onclick = () => setPaused(true); $('resume').onclick = athome(() => { if ($('result').hidden) return setPaused(false); if (room) return lobby(); finish(''); W.again(); setPaused(false); begin() })
 /// The end of a run in the ring; no words put the plain pause box back.
 function finish(words) { deeds(); if (words) { setPaused(true); $('banner').style.opacity = 0 } $('result').hidden = !words; $('result').textContent = words; $('resume').textContent = words ? room ? 'Back to the server' : 'Fight again' : 'Resume' }
-$('quit').onclick = () => { if (room) return leave(); toMenu(); home(); load() }
+$('quit').onclick = athome(() => { if (room) return leave(); toMenu(); home(); load() })
 function toMenu() { playing = paused = false; letGo(); fight = null; finish(''); $('pause').hidden = pad.hidden = true; $('menu').hidden = false; for (const id of ['shop', 'speech', 'tree', 'kit', 'slots']) $(id).hidden = true; $('mates').replaceChildren() }
 document.addEventListener('visibilitychange', () => {
   still = false
@@ -879,26 +1067,33 @@ function react(e, cleared) {
     case 6: play('bow', 0.7); break
     case 7: play('roar', 0.8); break
     case 8: play('drink', 0.7); break
-    case 14: showSkills(); if (e.a) play('parry', 0.6); break
+    case 14: if (!away) showSkills(); if (e.a) play('parry', 0.6); break
     case 9: try { localStorage.setItem(saveKey(world), cleared) } catch {} deeds(); play('horn'); break
     case 15: held = e.a; if (!room && held > best(hero)) { fresh = true; try { localStorage.setItem(bestKey(hero), held) } catch {} } deeds(); play('horn'); break
     case 13: play('heavyHit'); burst([e.at[0], e.at[1] + 0.2, e.at[2]], e.dir, earth, 45); break
   }
 }
+/// Tells the page of a number only when it has changed: each telling costs it a look at its styles, 60 times a second.
+const mark = (e, x, tell) => { if (e.x !== x) tell(e.style, e.x = x, e) }, wide = (s, x) => s.transform = `scaleX(${x})`, bar = (e, x) => mark(e, Math.round(Math.max(0, x) * 512) / 512, wide)
+let lastLine, lastHero
 function hud(line) {
-  const o = new Float32Array(W.memory.buffer, W.outPtr(), 44)
-  $('hp').style.transform = `scaleX(${Math.max(0, o[11])})`; $('stamina').style.transform = `scaleX(${Math.max(0, o[12])})`
-  setText('place', line[0]); setText('goal', line[1]); setText('foe', line[2]); $('arrow').style.transform = `rotate(${o[14]}rad)`
-  $('foeBar').hidden = !line[2]; $('foeHp').style.transform = `scaleX(${o[15]})`
-  const [level, xp, coins] = line[3].split('\t'); setText('level', `${level}\n${coins} coins`); $('xp').style.transform = `scaleX(${xp / 1000})`
-  $('strike').style.setProperty('--k', o[39].toFixed(2)); $('strike').classList.toggle('full', o[39] >= 1)
-  name('gift', heroes[hero][2]); $('gift').style.setProperty('--k', o[25].toFixed(2)); $('gift').classList.toggle('ready', o[26] > 0)
-  for (const i of [0, 1, 2, 3]) { const [title, note, state] = line[4 + i].split('\t'), b = $('skill' + i); b.classList.add('oath'); b.classList.toggle('live', state === '2'); b.classList.toggle('ready', state === '1'); name('skill' + i, note ? title + '\n' + note : title) }
-  name('heal', (bare ? 'Heal\u00a0' : 'Heal ') + o[13]); name('lock', o[16] ? 'Locked' : 'Lock'); $('dot').hidden = !o[18]
-  $('mates').childNodes.forEach(m => { const hp = o[35 + m.seat]; write(m.firstChild, fight.names[m.seat] + (fight.versus ? ' ' + o[40 + m.seat] : '') + (hp < 0 ? ', away' : hp ? '' : ', fallen')); m.lastChild.firstChild.style.transform = `scaleX(${Math.max(0, hp)})` })
+  const o = told(), all = line.slice(0, 8).join()   // the aide's are a new list each time
+  bar($('hp'), o[11]); bar($('stamina'), o[12]); bar($('foeHp'), o[15]); mark($('arrow'), Math.round(o[14] * 64) / 64, (s, x) => s.transform = `rotate(${x}rad)`)
+  mark($('strike'), Math.floor(o[39] * 100) / 100, (s, x, e) => { s.setProperty('--k', x); e.classList.toggle('full', o[39] >= 1) })
+  mark($('gift'), Math.round(o[25] * 100) / 100, (s, x) => s.setProperty('--k', x)); $('gift').classList.toggle('ready', o[26] > 0)
+  if (all !== lastLine || hero !== lastHero) {
+    lastLine = all; lastHero = hero; setText('place', line[0]); setText('goal', line[1]); setText('foe', line[2]); $('foeBar').hidden = !line[2]; name('gift', heroes[hero][2])
+    const [level, xp, coins] = line[3].split('\t'); setText('level', `${level}\n${coins} coins`); bar($('xp'), xp / 1000)
+    for (const i of [0, 1, 2, 3]) { const [title, note, state] = line[4 + i].split('\t'), b = $('skill' + i); b.classList.add('oath'); b.classList.toggle('live', state === '2'); b.classList.toggle('ready', state === '1'); name('skill' + i, note ? title + '\n' + note : title) }
+  }
+  mark($('heal'), o[13], (s, x) => name('heal', (bare ? 'Heal\u00a0' : 'Heal ') + x)); mark($('lock'), o[16], (s, x) => name('lock', x ? 'Locked' : 'Lock')); mark($('dot'), o[18], (s, x, e) => e.hidden = !x)
+  for (let m = $('mates').firstChild; m; m = m.nextSibling) {
+    const hp = o[35 + m.seat]; bar(m.lastChild.firstChild, hp)
+    mark(m, Math.sign(hp) * 8 + o[40 + m.seat], () => write(m.firstChild, fight.names[m.seat] + (fight.versus ? ' ' + o[40 + m.seat] : '') + (hp < 0 ? ', away' : hp ? '' : ', fallen')))
+  }
   if (o[17]) hush()
   else if (performance.now() >= bannerUntil && waiting.length) { words = waiting.shift(); bannerUntil = performance.now() + Math.max(3, words.length / 14) * 1000 }
-  const cut = fight && (o[34] || !linked()); setText('banner', cut ? 'Waiting for the others…' : o[17] ? 'You have fallen' : words)
+  const cut = fight && (o[34] || !linked() && !fight.seen); setText('banner', cut ? 'Waiting for the others…' : o[17] ? 'You have fallen' : words)
   $('banner').style.opacity = cut || o[17] || performance.now() < bannerUntil ? 1 : 0
 }
 
@@ -908,7 +1103,7 @@ const invited = () => /^#[A-Z]{3,5}-[0-9A-Z]{5}$/.test(location.hash) ? location
 let asked = invited()   // came by an invitation
 addEventListener('hashchange', () => { if (!playing && invited()) location.reload() })   // opened in a tab that has the game already
 let linking = null, page = null   // stands in for the servers where the page itself connects its players; see page.js
-let places = [], regions = [], hub = null, you = null, line = null, passes = [], tries = 0, rules = 0, joining = 0
+let places = [], regions = [], hub = null, you = null, line = null, passes = [], tries = 0, rules = 0, joining = 0, slip = '', silent = 0   // the pass we came in with, and for how many seconds of play a fight has brought no word
 const base = () => set.home || standard, playerKey = () => set.home ? 'player@' + set.home : 'player'   // each server knows us by a key of its own; no other server may ever see it
 const known = () => { try { return JSON.parse(localStorage.getItem(playerKey())) } catch { return null } }
 const linked = () => line?.readyState === 1, tell = m => linked() && line.send(JSON.stringify(m)), ask = m => hub?.readyState === 1 && hub.send(JSON.stringify(m))
@@ -929,7 +1124,7 @@ async function find() {
   if (!r?.ok) {   // no game server: phones connect straight to each other
     if (set.home) throw Error('no server')
     linking ??= (async () => {
-      for (const f of ['peerjs.min.js', 'direct.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.head.append(s) })
+      for (const f of ['peerjs.min.js', 'direct.js?2']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.head.append(s) })
       return together(await direct(globalThis.introducer), () => set.name || 'Wanderer')
     })().catch(e => { linking = null; throw e })
     page = await linking
@@ -990,19 +1185,28 @@ async function join(code, wish, wait) {
   const where = code ? regions.find(r => r.id === code.split('-')[0]) : mine()
   if (!where) return note('No region has a code like that.')
   if (!back) { hangUp(); room = null; toMenu(); show('together'); note(wait && page ? 'Looking for your friend’s server. It opens as soon as they have the game in front.' : 'Knocking…') }
-  let slip; try { slip = await pass() } catch (e) { if (back) return again(code); return note(e.message) }
+  let own = slip; try { if (!back || !room.keeps) own = await pass() } catch (e) { if (back) return again(code); return note(e.message) }
   rules ||= await prove(); if (turn !== joining) return
-  const l = line = socket(where.url + '/play'); l.binaryType = 'arraybuffer'; let in_ = false
-  l.onopen = () => { const save = outfit(); tell({t: 'join', pass: slip, ...(code ? {room: code, back: !!fight, wait: back || wait} : {make: wish}), hero, save, rules}) }
+  slip = own
+  const l = line = socket(where.url + '/play'); l.binaryType = 'arraybuffer'; silent = 0; let in_ = false
+  l.onopen = () => { const save = outfit(); tell({t: 'join', pass: slip, ...(code ? {room: code, back: !!fight, wait: back || wait, ...(back && fight && !fight.done ? {seed: fight.seed, seen: fight.seen} : {})} : {make: wish}), hero, save, rules}) }
   l.onclose = e => { if (line !== l) return; line = null; if ((in_ || back) && room && e.code !== 4001) return again(room.room); if (room) { toMenu(); room = null; show('together'); servers() } note(e.code === 4001 ? 'You are playing on another screen now.' : $('note').textContent.replace('Knocking…', 'That region does not answer.')) }
   l.onmessage = e => {
-    if (typeof e.data !== 'string') { const b = new Uint8Array(e.data); if (fight && !fight.done) { new Uint8Array(W.memory.buffer, W.textPtr(), 16384).set(b); W.hear(b.length) } return }
+    if (typeof e.data !== 'string') { if (!fight || fight.done) return
+      const b = new Uint8Array(e.data), n = new DataView(e.data).getUint32(1, true), last = n + b[5] - 1; silent = 0; if (last <= fight.seen) return   // came by the other line already
+      new Uint8Array(W.memory.buffer, W.textPtr(), 16384).set(b); W.hear(b.length); if (n <= fight.seen + 1) fight.seen = last; return
+    }
     const m = JSON.parse(e.data)
     if (m.t === 'no') { note(m.why); toMenu(); room = null; show('together'); servers(); ask({t: 'at', room: null}); l.close() }
-    if (m.t === 'room') { const first = !in_; in_ = true; const moved = m.land !== world || ring !== 3; room = m; falls = 0; note(''); if (first) ask({t: 'at', room: m.room}); if (!fight && !playing) { world = m.land; if (first) choose(3); else if (moved) load(); worldWords() } crew() }
+    if (m.t === 'room') { const first = !in_; in_ = true; const moved = m.land !== world || ring !== 3; room = m; falls = 0; note(''); if (first) { ask({t: 'at', room: m.room}); if (m.keeps && l instanceof WebSocket) twin(l, m.room) } if (!fight && !playing) { world = m.land; if (first) choose(3); else if (moved) load(); worldWords() } crew() }
     if (m.t === 'go') meet(m, where)
     if (m.t === 'end' && fight && !fight.done) { fight.done = m; if (playing) tellEnd() }
   }
+}
+/// A second line to the same server, on which every word of a fight is said again: where a packet is lost on one, all that follows it waits, but comes by the other. The server closes it with the first.
+function twin(l, code) {
+  const t = l.twin = new WebSocket(l.url); t.binaryType = 'arraybuffer'; t.onopen = () => t.send(JSON.stringify({t: 'twin', room: code, pass: slip}))
+  t.onmessage = e => { if (line !== l) t.close(); else if (typeof e.data !== 'string') l.onmessage?.(e) }
 }
 let falls = 0, fell = 0
 const tellEnd = () => finish(!fight.versus ? `Together you held ${waves(fight.done.waves)}.` : fight.done.missed ? 'It ended while you were away.' : verdict())
@@ -1014,8 +1218,10 @@ function verdict() {
 /// The line broke with a room open: goes back in, to the same fight if it still runs.
 function again(code) {
   if (!room) return; if (!falls++) fell = Date.now(); if (Date.now() - fell > 60e3) { falls = 0; room = null; toMenu(); show('together'); servers(); return note('The line to the server is gone.') }
-  room.lost = true; crew(); connect(); setTimeout(() => room && !line && join(code), Math.min(2000, 700 * falls))
+  room.lost = true; crew(); connect(); setTimeout(() => room && !line && join(code), falls > 1 ? Math.min(2000, 300 * falls) : 50)
 }
+/// A server speaks sixty times a second, so a line that says nothing for three seconds is dead, though the browser may take minutes to find out. One that does not come about in two is asked for again, as each try of the browser's own waits twice as long as the last. A page that hosts may just be in another app.
+function watch(dt) { if (!fight.seen || !(line instanceof WebSocket) || (silent += Math.min(dt, 0.25)) < (linked() ? 3 : 2)) return; silent = 0; const l = line; l.onmessage = null; l.onclose({code: 1006}); l.close() }
 const hangUp = () => { if (line) { line.onclose = null; tell({t: 'leave'}); line.close(); line = null } }
 function leave() { joining++; hangUp(); room = null; ask({t: 'at', room: null}); toMenu(); show('together'); servers(); load() }
 function lobby() { toMenu(); world = room.land; choose(3) }
@@ -1041,7 +1247,7 @@ function crew() {
 }
 async function meet(g, where) {
   const turn = ++ticket; falls = 0; ring = 3; world = g.land; hero = g.party[g.seat][0]; $('tree').hidden = $('board').hidden = $('call').hidden = true; if (!$('kit').hidden) $('kitDone').click()
-  fight = {names: g.names, seat: g.seat, versus: !!g.versus, over: false, done: false}; held = 0
+  fight = {names: g.names, seat: g.seat, versus: !!g.versus, over: false, done: false, seed: g.seed, seen: 0}; held = 0
   if (!playing) { $('start').disabled = true; $('start').textContent = 'Raising the land…' }
   if (begun.seed !== g.seed) {
     deeds(); let was; try { was = JSON.parse(localStorage.getItem('fought')) } catch {}
@@ -1059,7 +1265,7 @@ async function meet(g, where) {
   if (fight.done) { fight.done.missed = true; tellEnd() }   // it ended while the land was raised
 }
 /// Sends what the rules want the server to know.
-function post() { for (let n; n = W.mail();) { const b = new Uint8Array(W.memory.buffer, W.textPtr(), n).slice(); if (linked()) line.send(b) } }
+function post() { for (let n; n = W.mail();) { const b = new Uint8Array(W.memory.buffer, W.textPtr(), n).slice(); if (linked()) { line.send(b); if (line.twin?.readyState === 1) line.twin.send(b) } } }
 $('toTogether').onclick = () => { show('together')
   const open = document.querySelector('meta[name=hollowmere-open]').content
   if (window.claude && open && !set.home) { $('lines').hidden = true; const a = make('a', 'Play with friends'); a.href = open; a.style.color = 'inherit'; return $('note').replaceChildren('Playing together opens on its own page. Nobody needs a login. ', a) }
@@ -1123,10 +1329,23 @@ for (const i of document.querySelectorAll('#menu input[type=range]')) {   // bro
 
 // ---------- Frame ----------
 let quality = 0, settled = 12   // picked by Pace.swift: 0 is everything on, 4 the lightest. One that lasts 12 s of play is where the next visit begins, though never at the lightest; see Pace.init
-try { quality = Math.min(3, Math.max(0, (localStorage.getItem('picture') ?? (bare ? 2 : 0)) | 0)) } catch {}
+if (bare) quality = 2; else try { quality = Math.min(3, Math.max(0, (localStorage.getItem('picture') ?? 0) | 0)) } catch {}   // plain.js keeps its own pace; see Painter.steer
 suns[0].castShadow = quality < 3
 let still = false   // whether the picture of a paused game has been drawn; nothing in it moves
-renderer.domElement.addEventListener('webglcontextrestored', () => still = false)
+renderer.domElement.addEventListener('webglcontextrestored', () => {   // the chip has forgotten everything, so it is all handed over again before it is needed
+  still = compiled = false; for (const r of rigs) r.warm = false; for (const o of land.children) o.geometry.given = false
+  if (landIndex >= 0) { chill(); warm(); if (playing) draw() }
+})
+/// Dots drawn for each point of the page. On a screen of few dots a point, such as a computer's, the levels take their share of those.
+const sharpness = () => { const share = [1, 0.87, 0.75, 0.62, 0.5][quality]; return zoom * (tv ? Math.min(devicePixelRatio, 1080 / (innerHeight || 1)) * share : Math.min(devicePixelRatio * share, [3, 2.5, 2, 1.6, 1.2][quality])) }
+/// What Pace.swift is told of a picture that came `real` seconds after the last. It counts in sixtieths, and a 90 or 100 Hz screen that shows some pictures for one refresh and others for two is uneven though
+/// there are 60 a second: there a refresh counts as a sixtieth.
+const fair = real => usual > 9.5 && usual < 11.8 ? real * 1000 / usual / 60 : real
+/// Takes the level Pace.swift picks for it.
+function judge(real) {
+  const level = W.measure(fair(real)); if (level === quality) return false
+  settled = 0; quality = level; suns[0].castShadow = quality < 3; renderer.setPixelRatio(sharpness()); return true   // the page around the picture stays as it is
+}
 function resize() {
   still = false
   const w = innerWidth || 1, h = innerHeight || 1   // no size at all, as while a console enlarges the page, would leave numbers that are none
@@ -1134,26 +1353,36 @@ function resize() {
   ;[width, height] = sideways ? [h, w] : [w, h]
   if (tv) { zoom = h / 490; rimX = w / 20; rimY = h / 20; width = w * 0.9 / zoom; height = h * 0.9 / zoom; for (const c of bare ? renderer.layers : [renderer.domElement]) Object.assign(c.style, {left: -rimX / zoom + 'px', top: -rimY / zoom + 'px'}) }
   Object.assign(game.style, {width: width + 'px', height: height + 'px', transform: sideways ? `translateX(${w}px) rotate(90deg)` : tv ? `translate(${rimX}px,${rimY}px) scale(${zoom})` : 'none'})
-  renderer.setPixelRatio(zoom * (tv ? Math.min(devicePixelRatio, 1080 / h) * [1, 0.87, 0.75, 0.62, 0.5][quality] : Math.min(devicePixelRatio, [3, 2.5, 2, 1.6, 1.2][quality]))); renderer.setSize(tv ? w / zoom : width, tv ? h / zoom : height)
+  renderer.setPixelRatio(sharpness()); renderer.setSize(tv ? w / zoom : width, tv ? h / zoom : height)
   camera.aspect = width / height; camera.updateProjectionMatrix(); fitKeys(); if (was !== sideways) reset(); else if (!input.mx && !input.my) rest()   // the thumbs' old points mean nothing on a turned picture
 }
-/// Draws the frame in two parts that meet W.split() metres ahead: the far one only W.lines() high, then the near one over it, sharp.
+/// Draws the frame in two parts that meet W.split() metres ahead: the far one only W.lines() high, then the near one over it, sharp. A picture no higher than that is drawn in one go: going through everything twice is what a weak processor can spare.
 const far = new T.WebGLRenderTarget(1, 1, {samples: 4, colorSpace: T.SRGBColorSpace})
 const flat = new T.Scene(), lens = new T.OrthographicCamera(); lens.position.z = 1
 flat.add(new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({map: far.texture, depthTest: false, depthWrite: false})))
 function paint() {
   if (bare) {
-    renderer.menu = !playing; const h = hero3.value; camera.near = 0.08; camera.far = 180; camera.updateProjectionMatrix(); renderer.hero = h.z < 0 && {x: h.x, y: h.y, d: -h.z}; renderer.turns = playing && !paused && !fight; renderer.low = new Float32Array(W.memory.buffer, W.outPtr(), 10)[9]
+    renderer.menu = !playing; const h = hero3.value; camera.near = 0.08; camera.far = 180; camera.updateProjectionMatrix(); renderer.hero = h.z < 0 && {x: h.x, y: h.y, d: -h.z, who: rigs[0]?.root.id}; renderer.turns = playing && !paused && !fight; renderer.low = told()[9]
     renderer.time = wind.value; renderer.air = air.visible && motesIn; renderer.fires = flames.filter(f => f.visible).map(f => f.position.toArray())
     renderer.feet = rigs.filter(r => r.root.visible).map(({root: {position: p}, parts}) => [p.x, p.y, p.z, 0.42 * parts[0].matrix.getMaxScaleOnAxis()]); return renderer.render(scene, camera)
   }
-  const {width: w, height: h} = renderer.domElement, lines = W.lines(), low = h > lines   // a light picture is this small already
+  const {width: w, height: h} = renderer.domElement, lines = W.lines(), low = h > lines
   const part = (near, end) => { camera.near = near; camera.far = end; camera.updateProjectionMatrix(); renderer.render(scene, camera) }
-  if (low) far.setSize(Math.round(w * lines / h), lines)
-  dust.material.size = low ? 0.07 * lines / h : 0.07; dome.visible = true
-  renderer.shadowMap.needsUpdate = true; renderer.setRenderTarget(low ? far : null); renderer.clear(); part(W.split() - 0.15, 180)
-  if (low) { renderer.setRenderTarget(null); renderer.clear(); renderer.render(flat, lens) } else renderer.clearDepth()
+  if (low) far.setSize(Math.round(camera.aspect * lines), lines)   // by the shape of the page, which no level changes: a new size means new memory
+  if (!apart) for (const r of rigs) {   // as simple as nobody can see, half a dot off at most, and only simpler again well past the border, or it would flicker there
+    const {lists} = r.body.geometry, d = r.root.position.distanceTo(camera.position), fair = d * camera.projectionMatrixInverse.elements[5] / (d > W.split() ? Math.min(h, lines) : h) / r.big
+    let k = lists.length - 1; while (k && lists[k].off * (k > r.level ? 1.25 : 1) > fair) k--; r.level = k
+  }
+  dome.visible = renderer.shadowMap.needsUpdate = true; renderer.setRenderTarget(low ? far : null); renderer.clear(); if (!low) return part(0.08, 180)
+  dust.material.size = 0.07 * lines / h; part(W.split() - 0.15, 180)
+  renderer.setRenderTarget(null); renderer.clear(); renderer.render(flat, lens)
   dust.material.size = 0.07; dome.visible = scene.matrixWorldAutoUpdate = false; part(0.08, W.split()); scene.matrixWorldAutoUpdate = true   // nothing has moved since the far part
+}
+let cold = []   // pieces of land the graphics chip has not been given yet, the nearest last
+/// Draws, and gives the chip these of them: many at once, when a turn of the head brings them into view, would hold the picture up. With nothing drawn of those that do not show, that costs only the way there.
+function hand(all) {
+  const was = all.filter(o => !o.geometry.given); for (const o of was) { o.frustumCulled = false; if (o.hid = !o.visible) { o.visible = true; o.geometry.setDrawRange(0, 0) } }
+  paint(); for (const o of was) { o.frustumCulled = true; if (o.hid) { o.hid = o.visible = false; o.geometry.setDrawRange(0, Infinity) } }
 }
 let compiled = false   // whether every shader there is has been compiled
 /// Compiles and uploads now what a fight would otherwise stop for when it is first seen: a swing, a spark, a wave of foes, a lighter picture. The next draw() hides it all again.
@@ -1164,6 +1393,7 @@ function warm() {
     renderer.compile(flat, lens); compiled = true
   } else if (rigs.every(r => r.warm)) return
   const cold = rigs.filter(r => !r.warm), show = on => { for (const r of cold) { r.warm = true; r.root.traverse(o => { o.visible = true; o.frustumCulled = on }) } }
+  shapes.forEach(([geometry, material], i) => Object.assign(marks[i], {geometry, material, visible: true, castShadow: material === lit})); shafts.forEach((geometry, i) => Object.assign(arrows[i], {geometry, visible: true, frustumCulled: false}))
   suns[0].castShadow = true; show(false); paint(); show(true); suns[0].castShadow = quality < 3; last = 0   // no skipped refresh may leave this picture on the screen
 }
 /// The merchant's stall, a small scene of its own.
@@ -1188,38 +1418,53 @@ function paced(dt) {
   owed += dt * rate; if (Math.abs(owed - beat) >= 1) beat = Math.max(0, Math.round(owed))
   owed -= beat; return beat / rate
 }
-let refresh = 16, seen = 0
+let refresh = 16, seen = 0, gaps = [], usual = 16   // `usual`: of the last 60 refreshes, skipped ones too, the gap that one in five stayed under, as stamps are a few ms off
 /// Whether this refresh can be left out and the screen still shows 60 a second or more. Told by the usual gap between refreshes, as one alone may be stamped 2 ms off; a 100 Hz screen keeps all of its own.
-function spare(now, drawn) { refresh += Math.max(-2, Math.min(2, now - seen - refresh)) * 0.1; seen = now; return refresh < 9.2 && now - drawn < 11.5 }
+function spare(now, drawn) { refresh += Math.max(-2, Math.min(2, now - seen - refresh)) * 0.1; if (gaps.push(now - seen) === 60) { usual = gaps.sort((a, b) => a - b)[12]; gaps.length = 0 } seen = now; return refresh < 9.2 && now - drawn < 11.5 }
+/// Shows what one picture's worth of the rules came to.
+function act(words, dt, real) {
+  if (fight) { post(); if (!fight.done) watch(real) }   // before the drawing, so that thumbs are not late by it
+  const events = draw(), cleared = told()[19]
+  for (const m of words.slice(8)) announce(m.replaceAll('\t', '\n'))
+  for (const e of events) react(e, cleared)
+  drift(dt); hud(words)
+  if (told()[33]) if (fight) { if (!fight.over) { fight.over = true; tell({t: 'over', waves: held}) } } else finish(`You held ${waves(held)}.\n${fresh ? 'Your best yet.' : best(hero) ? 'Your best is ' + best(hero) + '.' : ''}`.trim())
+}
 let half = false, soon = 0, tardy = 0   // whether a 120 Hz screen gets every second picture: in a shared fight, which has 60 steps a second, and where one in ten comes late, as an even 60 looks better
-function tick(now) {
-  requestAnimationFrame(tick); poll(now); if (bare && renderer.busy) return
-  if (spare(now, last) && half && playing) return
+/// Whether the aide still owes the page an answer. One that says nothing for three seconds is given up, before the page would take that for a sleep; a gap between two refreshes counts for a tenth of a second at most.
+function waits() {
+  const now = performance.now(), since = Math.min(100, now - away.seen); away.seen = now; if (!paused && (away.next || away.first)) return false
+  if ((away.stuck += since) > 3000) aide.lose(); else away.late = !paused; return true
+}
+function tick(now, late) {   // `late`: not with a refresh, but as soon as an answer came that one has waited for
+  if (!late) { requestAnimationFrame(tick); poll(now) } if (bare && renderer.busy) return
+  if (aide && !away && playing && !paused && !fight) { const memory = flit(W); away = {first: true, stuck: 0, seen: performance.now()}; aide.postMessage({memory}, [memory]) }
+  if (away && waits()) return
+  if (!late && spare(now, last) && half && playing) return
   if (playing && last && now - last > 5000) setPaused(true)   // the machine slept, and not every one tells a page so
   const real = (now - last) / 1000, dt = paced(Math.min(Math.max(real, 0), bare ? 0.1 : 0.05)); last = now
   if (!$('shop').hidden && !bare) return trading(dt)   // the stall is too fine for plain.js
-  if (!playing) { if (!fight) { W.showcase(dt, $('kit').hidden ? -1 : shown); draw() } }
+  if (!playing) { if (!fight) { W.showcase(dt, $('kit').hidden ? -1 : shown); draw(); if (!bare && landIndex >= 0 && !cold.length) judge(real) } }   // the land behind the menu is as heavy as in play, so a fight begins at the right level
   else if (!paused || fight && !fight.done) {   // others do not wait for a pause
-    const level = W.measure(real); if (level !== quality) { quality = level; suns[0].castShadow = quality < 3; resize(); settled = 0 } else if (settled < 12 && (settled += dt) >= 12) try { localStorage.setItem('picture', quality) } catch {}
+    const ask = [fight ? dt + Math.max(0, Math.min(real, 0.25) - 0.05) : dt, input.mx, input.my, input.lx, input.ly, input.keys | (steady || !set.shake ? 128 : 0) | (even ? 0 : 8192)], {next, o} = away ?? {}
+    input.lx = input.ly = 0; input.keys &= 67   // presses last one frame; holds and view stay
+    if (away) { const buf = o?.buffer ?? new ArrayBuffer(131072); away.first = away.late = false; away.next = null; away.o = next?.o; aide.postMessage({ask, buf}, [buf]); if (!next) return }
+    if (!bare && !judge(real) && settled < 12 && (settled += dt) >= 12) try { localStorage.setItem('picture', quality) } catch {}
     if (real < 0.0115) soon++; else tardy++
     if (soon + tardy > 240) { half ||= Math.min(soon, tardy) > 24; soon = tardy = 0 }
-    const words = readText(W.frame(fight ? dt + Math.max(0, Math.min(real, 0.25) - 0.05) : dt, input.mx, input.my, input.lx, input.ly, input.keys | (steady || !set.shake ? 128 : 0) | (even ? 0 : 8192)))
-    input.lx = input.ly = 0; input.keys &= 67   // presses last one frame; holds and view stay
-    const events = draw(), cleared = new Float32Array(W.memory.buffer, W.outPtr(), 24)[19]
-    if (fight) post()
-    for (const m of words.slice(8)) announce(m.replaceAll('\t', '\n'))
-    for (const e of events) react(e, cleared)
-    drift(dt); hud(words)
-    if (new Float32Array(W.memory.buffer, W.outPtr(), 34)[33]) if (fight) { if (!fight.over) { fight.over = true; tell({t: 'over', waves: held}) } } else finish(`You held ${waves(held)}.\n${fresh ? 'Your best yet.' : best(hero) ? 'Your best is ' + best(hero) + '.' : ''}`.trim())
+    act(next?.words ?? readWords(W.frame(...ask)), dt, real)
   }
-  const idle = playing && paused && !(fight && !fight.done); if (idle && still) return drawn = 0
-  still = idle; paint(); if (bare) if (!drawn++) since = now; else if (now - since > 2000) { rate[+playing] = Math.round((drawn - 1) * 1000 / (now - since)); drawn = 0; tellEngine() }
+  const idle = playing && paused && !(fight && !fight.done); if (idle) { drawn = before = 0; if (still) return }   // a pause or a sleep is no slow picture
+  still = idle; if (cold.length) hand(cold.splice(playing ? -1 : -4)); else { chores.shift()?.(); paint(); porter.visible = false } if (bare && !idle) {
+    if (!playing) before = bout.of = 0; else { if (!bout.of) bout = {of: 1, all: 0, ms: 0, low: Infinity, wait: 0}; if (before) bout.wait = Math.max(bout.wait, now - before); before = now }
+    if (!drawn++) since = now; else if (now - since > 2000) { const n = drawn - 1, a = (now - since) / 1000; drawn = 0; if (playing) { bout.all += n; bout.ms += a; bout.low = Math.min(bout.low, n / a) } else { rate = n / a; tellEngine() } }
+  }
 }
 /// How plain.js runs, for a photo of the screen.
-let drawn = 0, since = 0; const rate = ['?']   // pictures a second in the menu and in the last fight
+let drawn = 0, since = 0, before = 0, rate = 0, bout = {ms: 0}   // pictures a second in the menu; and of the last fight how many in how long, how many a second in its slowest two, and the longest wait for one
 function tellEngine() {
-  if ($('settings').hidden) return; const {worth} = renderer, [off, on] = worth.map(([t, n]) => Math.round(t / n)), turn = !worth.over ? 'still trying' : `${worth.over.bad ? 'off' : 'on'}${on ? `, ${on} ms with it and ${off} without` : ''}`
-  $('engine').textContent = `Engine: ${renderer.crew ? `${renderer.cuts.length - 1} of ${navigator.hardwareConcurrency ?? '?'} cores (${renderer.trial ? 'still trying' : 'best'}${Object.entries(renderer.tried).map(([n, ms]) => `, ${n}: ${Math.round(ms)} ms`).join('')})` : 'the page alone'}, view turned by the graphics chip: ${turn}, ${rate[0]} pictures a second${1 in rate ? `, ${rate[1]} in the last fight` : ''}, ${renderer.w} x ${renderer.h} in ${innerWidth} x ${innerHeight}, console software ${/PlayStation 5\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? 'unknown'}`
+  if ($('settings').hidden) return; const {worth, gears: [g]} = renderer, [off, on] = worth.map(([t, n]) => Math.round(t / n)), turn = !worth.over ? 'still trying' : `${worth.over.bad ? 'off' : 'on'}${on ? `, ${on} ms with it and ${off} without` : ''}`
+  $('engine').textContent = `Engine: ${renderer.crew ? `${renderer.cuts.length - 1} of ${navigator.hardwareConcurrency ?? '?'} cores (${renderer.trial ? 'still trying' : 'best'}${Object.entries(renderer.tried).map(([n, ms]) => `, ${n}: ${Math.round(ms)} ms`).join('')})` : 'the page alone'}, rules on ${aide ? 'one more' : 'the page'}, view turned by the graphics chip: ${turn}, ${Math.round(rate)} pictures a second${bout.ms ? `, ${Math.round(bout.all / bout.ms)} in the last fight, ${Math.round(bout.low)} at its slowest, longest wait ${Math.round(bout.wait)} ms` : ''}, aims at ${60 / g.pace | 0} there, ${renderer.w} x ${renderer.tall} with ${renderer.lines(g.step)} lines drawn, ${g.step} of 18 steps plainer, in ${innerWidth} x ${innerHeight}, console software ${/PlayStation 5\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? 'unknown'}`
 }
 
 /// The compiled rules expect a tiny operating system: a clock, random bytes and somewhere to print.
@@ -1244,9 +1489,10 @@ async function fetchRules(name = 'game.wasm', left = 2) {
   catch (e) { if (!left) throw bare ? Error(`${name}: ${e.message}`) : e; await new Promise(r => setTimeout(r, 1500)); return fetchRules(name, left - 1) }
 }
 async function boot() {
+  let rules
   if (bare) $('boot').textContent = 'Loading the game… On this console that is 18 MB, so give it a moment.'
   if (!bare) { const made = await WebAssembly.instantiate(await fetchRules(), {wasi_snapshot_preview1: system()}); W = made.instance.exports; code = made.module }
-  else { const all = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([all])); s.onload = () => { URL.revokeObjectURL(s.src); ok() }; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
+  else { rules = await fetchRules('plain-rules.js'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([rules])); s.onload = () => { URL.revokeObjectURL(s.src); ok() }; s.onerror = () => no(Error('rules.js')); document.head.append(s) }); W = rulesJS({wasi_snapshot_preview1: system()}) }   // the same rules, as JavaScript
   W._initialize(); if (bare) { const [bodies, memory] = await Promise.all(['bodies', 'memory'].map(n => fetchRules(`plain-${n}.wasm`))); renderer.dress(bodies); thaw(W, memory) }
   W.drawAt(quality); if (bare) W.spare()
   const names = readText(W.names()).map(l => l.split('\t')); worlds = names.slice(0, 3); heroes = names.slice(3); places = readText(W.places()).map(l => l.split('\t')); listRegions()
@@ -1254,13 +1500,13 @@ async function boot() {
   fill('heroes', heroes, i => { if (fight) return false; if (room && !played(i)) { $('worldText').textContent = calls(i); return false } hero = i }); fill('worlds', worlds, i => room ? (tell({t: 'land', land: i}), false) : world = i)
   home(); if (asked) { history.replaceState(null, '', location.pathname); $('toTogether').click() } else if (known()) connect(); buildSky()
   await new Promise(r => setTimeout(r))   // the menu shows, and hears a tap, before the land and its foes are built
-  addEventListener('resize', resize); resize(); const ready = load(); requestAnimationFrame(tick); if (bare) { onerror = amiss; addEventListener('unhandledrejection', e => amiss(e.reason, '', 0, 0, e.reason)) } await ready
+  addEventListener('resize', resize); resize(); const ready = load(); requestAnimationFrame(tick); if (bare) { onerror = amiss; addEventListener('unhandledrejection', e => amiss(e.reason, '', 0, 0, e.reason)) } await ready; if (bare) hire(rules)
   if (window.AudioContext || window.webkitAudioContext) for (const name in recipes) setTimeout(() => { try { mix(name) } catch {} })
   else if (window.Audio) try { tapes() } catch {}   // the game plays on in silence
   setTimeout(() => { if (!playing) { stock(); renderer.setRenderTarget(null); renderer.compile(booth, eye) } })   // or the first look at the merchant's stall would wait for them
 }
 resize(); onerror = null   // from here on boot() speaks for itself
-Object.assign(globalThis, {outfit, paced, prove, showSkills, spare})   // for the tests
+Object.assign(globalThis, {outfit, paced, prove, showSkills, spare, fair, thinned})   // for the tests
 boot().catch(e => { console.error(e); $('boot').textContent = $('start').textContent = 'Could not start. Reload the page.'; $('boot').append(wrong(e)); $('boot').hidden = false })
 })()
 </script>

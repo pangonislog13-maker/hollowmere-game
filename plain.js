@@ -53,7 +53,7 @@ const CALM = new Int16Array(2048), LINE = Uint8Array.from({length: 64}, (_, i) =
 /// There to use: the slice `s` with its eye, sky, land, mood, lit fires, and `card`, which puts a flat shape among the rest. To add one, write it into the list. A moth round each fire would be
 ///   s => { for (const [x, y, z] of s.fires) s.card(x + Math.sin(s.time * 3), y + 1, z + Math.cos(s.time * 2), 0xff304050, SOLID, 0.05, [-1, 1, 0, 0, 1, 1]) }
 const part = (i, k) => (i * k + k) % 1, wrap = (v, size) => (v / size - Math.floor(v / size) - 0.5) * size
-/// Of the three countries, each also as an arena: how hard the wind blows, how many birds there are and how wide they circle, and how thick smoke is.
+/// Of the three countries, each also as an arena, and in turn for the rings after them: how hard the wind blows, how many birds there are and how wide they circle, and how thick smoke is.
 const MOODS = [[0.8, 9, 24, 1], [1.5, 4, 34, 1], [1, 12, 15, 1.7]]
 const SCRIPTS = [
   // Pollen, leaves, marsh lights, snow or embers, whichever the rules say this place has, in a box that goes with the eye: `motes` in Grain.swift, with fewer.
@@ -98,8 +98,8 @@ const SIZES = [130, 90, 25]   // dots a metre below which a fighter's next plain
 class Slice {
   constructor() { this.x = new Float64Array(4096); this.y = new Float64Array(4096); this.keys = new Float64Array(16384); this.z = new Float64Array(4096); this.turn = new Uint16Array(256); this.lines = new Int32Array(81); this.grow(8192); this.nv = this.many = 0; this.items = []; this.bend = new Int16Array(2048); this.lit = new Map(); this.shapes = []; this.key = ''; this.row = new Uint32Array(4096); this.levels = new Map() }
   grow(n) { this.order = new Float64Array(n); this.corners = new Uint16Array(n * 3); this.dye = new Uint32Array(n) }
-  /// What is told once: the shapes of all fighters, a land, or one more shape.
-  hear(m) { if (m.bodies) readBodies(m.bodies, this.shapes); else if (m.land) { this.levels.clear(); this.land = readLand(m.land); this.mood = MOODS[(m.no ?? 0) % 3]; this.back = null } else this.shapes[m.id] = m.shape }
+  /// What is told once: the shapes of all fighters, a land, which of the shapes will be needed soon, or one more shape.
+  hear(m) { if (m.bodies) readBodies(m.bodies, this.shapes); else if (m.land) { this.levels.clear(); this.land = readLand(m.land); this.mood = MOODS[(m.no ?? 0) % 3]; this.back = null } else if (m.soon) this.soon = m.soon.flatMap(i => this.shapes[i].all ?? []); else this.shapes[m.id] = m.shape }
   /// Dots a to b of the picture, over what is there.
   mix(a, b, c, how) {
     const px = this.signed, under = this.under   // as signed numbers, which the interpreter reads without a detour; where the front is still empty, what lies behind it shines through
@@ -145,10 +145,10 @@ class Slice {
   }
   /// One picture, as Painter.render packs it: this slice is `w` dots wide from `x0` on. A dot may be higher than wide, `oval` times.
   paint(m) {
-    const {V, eye, sky, w, h} = m; this.V = V; this.eye = eye; this.sky = sky; this.px = m.back = new Uint32Array(m.buf, 0, w * h); this.signed = new Int32Array(m.buf, 0, w * h); this.w = w; this.h = h; this.tall = m.tall ?? h; this.under = this.signed; this.whole = m.whole; this.x0 = m.x0; this.sun = m.sun; this.hero = m.hero; this.time = m.time ?? 0; this.air = m.air; this.lod = Math.min(1, Math.max(0, m.lod ?? 0)); this.fires = m.fires ?? []
+    const {V, eye, sky, w, h} = m; this.V = V; this.day = m.day ?? [1, 1, 1]; this.mist = m.mist ?? [45, 135]; this.eye = eye; this.sky = sky; this.px = m.back = new Uint32Array(m.buf, 0, w * h); this.signed = new Int32Array(m.buf, 0, w * h); this.w = w; this.h = h; this.tall = m.tall ?? h; this.under = this.signed; this.whole = m.whole; this.x0 = m.x0; this.sun = m.sun; this.hero = m.hero; this.time = m.time ?? 0; this.air = m.air; this.lod = Math.min(1, Math.max(0, m.lod ?? 0)); this.fires = m.fires ?? []
     this.fx = m.P[0] * m.whole / 2; this.fy = m.P[1] * this.tall / 2; this.cx = m.whole / 2 * (1 - m.P[2]) - m.x0; this.cy = h / 2; this.items.length = this.count = this.spent = this.polys = 0; this.round = (this.round ?? 0) + 1
     if (this.land && this.round % 200 === 0) for (const l of this.land.groups) for (const o of l) if (o.kept?.last < this.round - 400) o.kept = null
-    this.oval = this.fx / this.fy; const key = sky.map(v => Math.round(v * 24)).join(); if (key !== this.key) { this.key = key; this.back = null }
+    this.oval = this.fx / this.fy; const key = [...sky.map(v => Math.round(v * 24)), ...this.mist, ...this.day].join(); if (key !== this.key) { this.key = key; this.back = null }
     this.left = this.cx / this.fx; this.right = (w - this.cx) / this.fx; this.sideL = Math.hypot(1, this.left); this.sideR = Math.hypot(1, this.right); this.sideY = Math.hypot(1, h / 2 / this.fy)
     const ax = -V[2], az = -V[10], al = Math.hypot(ax, az) || 1; { const was = this.ahead ?? [ax / al, az / al]; this.ahead = [ax / al, az / al]; this.ease = (1 + Math.min(1.5, 12 * Math.abs(was[0] * this.ahead[1] - was[1] * this.ahead[0]))) * (1 + this.lod) }   // how much may be off: more while the view turns, as the eye cannot follow then
     if (m.plain) return this.px.fill(dye(m.plain))
@@ -178,8 +178,9 @@ class Slice {
     const back = this.back, air = r => back[r + 0.5 > line ? 64 + Math.min(16, (r - line) / tall * 80 | 0) : Math.min(63, (line - r) / tall / 0.9 * 64 | 0)]
     for (let r = 0; r < h; r++) px.fill(air(r), r * w, r * w + w)
     const n = this.sun, z = V[2] * n[0] + V[6] * n[1] + V[10] * n[2]
-    if (z < -0.1) for (const [q, k] of [[0.10, 1], [0.05, 2]]) this.disc(cx + (V[0] * n[0] + V[4] * n[1] + V[8] * n[2]) / -z * fx, this.cy - (V[1] * n[0] + V[5] * n[1] + V[9] * n[2]) / -z * fy, q * tall * this.oval, q * tall, (a, b, r) => { let c = air(r); for (let i = 0; i < k; i++) c += ~c >>> 2 & 0x3f3f3f; px.fill(c, a, b) })
-    const yaw = Math.atan2(-V[2], -V[10]), white = (a, b, r) => px.fill((air(r) >>> 1 & 0x7f7f7f) + 0xff7f7f7f, a, b)
+    const veiled = this.mist[0] < 44   // a stage with a light of its own shows no sun, and its clouds take the sky's colour: `veil` in Grain.swift
+    if (z < -0.1 && !veiled) for (const [q, k] of [[0.10, 1], [0.05, 2]]) this.disc(cx + (V[0] * n[0] + V[4] * n[1] + V[8] * n[2]) / -z * fx, this.cy - (V[1] * n[0] + V[5] * n[1] + V[9] * n[2]) / -z * fy, q * tall * this.oval, q * tall, (a, b, r) => { let c = air(r); for (let i = 0; i < k; i++) c += ~c >>> 2 & 0x3f3f3f; px.fill(c, a, b) })
+    const yaw = Math.atan2(-V[2], -V[10]), cloud = dye(s.map(v => v * 1.5 + 0.02)), white = (a, b, r) => px.fill(veiled ? cloud : (air(r) >>> 1 & 0x7f7f7f) + 0xff7f7f7f, a, b)
     for (let i = 0; i < 9; i++) { let a = (i * 0.698 + i % 2 * 0.3 + this.time * (0.004 + i % 3 * 0.001) - yaw) % (2 * Math.PI); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; if (Math.abs(a) > 1.1) continue
       const x = cx - Math.tan(a) * fx, y = line - (0.30 + i * 7 % 5 * 0.07) * fy, r = (0.05 + i % 3 * 0.015) * fy; for (const [dx, k] of [[-1.7, 0.6], [-0.6, 1], [0.7, 0.85], [1.8, 0.5]]) this.disc(x + dx * r * this.oval, y, r * k * 1.6 * this.oval, r * k * 0.5, white) }
     if (line < -h * 0.3) return
@@ -296,13 +297,15 @@ class Slice {
       }
     }
   }
+  /// How deep in the mist something is, in tenths.
+  haze(d) { const [near, far] = this.mist; return Math.min(FOGS, Math.max(0, Math.round((d - near) / (far - near) * FOGS))) }
   /// Some colours as dots, at one depth of mist: as they are, then in each strength of light. A dot is made when it is first asked for.
   ink(colors, d) {
-    const mist = d < 49.5 ? 0 : Math.min(FOGS, Math.round((d - 45) / 90 * FOGS)), all = colors.inks?.key === this.key ? colors.inks : colors.inks = Object.assign([], {key: this.key}); if (all[mist]) return all[mist]
-    const f = mist / FOGS, sky = this.sky, ink = all[mist] = new Uint32Array(256 * (LIGHTS + 1)); ink.mix = q => { const l = q >> 8, k = l === LIGHTS ? 1.1 : 0.4 + l / 29 * 1.05, sun = l / 29; return ink[q] = dye(colors[q & 255].map((v, m) => v * (l === LIGHTS ? 1.1 : k * ([1.04, 0.98, 0.88][m] * sun + [0.94, 1, 1.13][m] * (1 - sun))) * (1 - f) + sky[m] * f)) }; return ink
+    const mist = this.haze(d), all = colors.inks?.key === this.key ? colors.inks : colors.inks = Object.assign([], {key: this.key}); if (all[mist]) return all[mist]
+    const f = mist / FOGS, {sky, day} = this, ink = all[mist] = new Uint32Array(256 * (LIGHTS + 1)); ink.mix = q => { const l = q >> 8, k = l === LIGHTS ? 1.1 : 0.4 + l / 29 * 1.05, sun = l / 29, dim = Math.max(0, sun - 0.2) * 1.05 / k; return ink[q] = dye(colors[q & 255].map((v, m) => v * (l === LIGHTS ? 1.1 : k * ([1.04, 0.98, 0.88][m] * sun + [0.94, 1, 1.13][m] * (1 - sun)) * (1 - (1 - day[m]) * dim)) * (1 - f) + sky[m] * f)) }; return ink
   }
   /// The land's colours have their light already.
-  plainInk(d, colors = this.land.lit) { const ink = this.ink(colors, d); if (!ink.plain) { ink.plain = true; const mist = d < 49.5 ? 0 : Math.min(FOGS, Math.round((d - 45) / 90 * FOGS)) / FOGS; colors.forEach((c, i) => ink[i] = dye(c.map((v, m) => v * (1 - mist) + this.sky[m] * mist))) } return ink }
+  plainInk(d, colors = this.land.lit) { const ink = this.ink(colors, d); if (!ink.plain) { ink.plain = true; const mist = this.haze(d) / FOGS; colors.forEach((c, i) => ink[i] = dye(c.map((v, m) => v * (1 - mist) + this.sky[m] * mist))) } return ink }
   mesh(o, d, how, lean = 0) {
     const V = this.V, K = [V[0], V[1], V[2], V[4], V[5], V[6], V[8], V[9], V[10], V[12], V[13], V[14]]; this.load(o, K, this.plainInk(d), null, lean); this.flush(how)
   }
@@ -373,8 +376,9 @@ class Slice {
     s.long = []; if (R >= 40) for (let i = 0; i < runs.length; i++) if (runs[i].length > 12) s.long.push([rows[i], from[i], runs[i].length])
     s.runs = runs; s.rows = rows; s.from = from; s.wide = wide
   }
-  /// Between two pictures: gets the pictures of what stands beside and behind the eye ready for a turn, what is seen first before the rest. `left` is how many triangles to go through; true when more waits.
+  /// Between two pictures: unpacks a shape that whoever is in this land has, or the first look at a new foe would take several pictures' time. Then gets the pictures of what stands beside and behind the eye ready for a turn, what is seen first before the rest. `left` is how many triangles to go through; true when more waits.
   scout(left) {
+    if (this.soon?.length) { const s = this.soon.shift(); if (s.raw) unpack(s); return true }
     const L = this.land; if (!L || !this.eye || !this.ahead) return false
     const [ex, , ez] = this.eye, [ax, az] = this.ahead, V = this.V, t = this.tour
     if (!t || t.land !== L || t.key !== this.key || Math.hypot(ex - t.ex, ez - t.ez) > 6 || t.ax * ax + t.az * az < 0.8) {
@@ -433,7 +437,7 @@ class Slice {
       if (moves) { let t = ((x - ex) * (x - ex) + (z - ez) * (z - ez) - from * from) * k; if (t < least) t = least; T[i] = t; if (t > 0) { if (t > 1) t = 1; x += (q[j] - x) * t; y += (q[j + 1] - y) * t; z += (q[j + 2] - z) * t } }
       let d = c0 * x + c1 * y + c2 * z + c3; if (d < NEAR) d = NEAR; X[i] = cx + (a0 * x + a1 * y + a2 * z + a3) / d * fx; R[i] = (Y[i] = cy - (b0 * x + b1 * y + b2 * z + b3) / d * fy) + 0.5; if (d === NEAR && Y[i] < h) R[i] = (Y[i] = h) + 0.5   // ground beside or behind the eye belongs below the picture, or a slope would cross all of it
     }
-    const y0 = o.y, deep = this.depth(x0, y0, z0), d = away > 45 ? away * 1.2 - 9 : away, side = a0 * x0 + a1 * y0 + a2 * z0 + a3, ink = this.plainInk(d, L.soil), di = x0 > ex ? -1 : 1, dj = z0 > ez ? -1 : 1, t0 = this.time * 12 | 0
+    const y0 = o.y, deep = this.depth(x0, y0, z0), [thin, thick] = this.mist, d = away > thin ? thin + (away - thin) * Math.max(1, (thick - thin) / (FAR - thin)) : away, side = a0 * x0 + a1 * y0 + a2 * z0 + a3, ink = this.plainInk(d, L.soil), di = x0 > ex ? -1 : 1, dj = z0 > ez ? -1 : 1, t0 = this.time * 12 | 0
     const hot = this.lit.size && away < 60, whole = deep > o.r && -side - deep * this.left < -o.r * this.sideL && side - deep * this.right < -o.r * this.sideR; let sea = null   // nothing of it lies outside of this slice; the mist is full where the land ends, so that its end does not show
     for (let j = dj < 0 ? n - 1 : 0, rows = n; rows--; j += dj) for (let i = di < 0 ? n - 1 : 0, left = n; left--; i += di) {
       const e = j * n + i, o = e * 5, A = f[o], B = f[o + 1], C = f[o + 2], D = f[o + 3], ra = R[A], rb = R[B], rc = R[C], rd = R[D]
@@ -458,7 +462,7 @@ class Slice {
   }
   /// The dots of water, for each depth in sun and shade and each height of the swell: the flatter one looks at it, the more it shows the sky.
   sea(d) {
-    const mist = d < 49.5 ? 0 : Math.min(FOGS, Math.round((d - 45) / 90 * FOGS)), glance = Math.round(12 * (1 - Math.min(1, Math.max(1, this.eye[1]) / d)) ** 5), all = this.seas?.key === this.key ? this.seas : this.seas = {key: this.key}, sky = this.sky
+    const mist = this.haze(d), glance = Math.round(12 * (1 - Math.min(1, Math.max(1, this.eye[1]) / d)) ** 5), all = this.seas?.key === this.key ? this.seas : this.seas = {key: this.key}, sky = this.sky
     return all[glance * 16 + mist] ??= Uint32Array.from({length: 32}, (_, i) => { const deep = i >> 2 & 3, wave = i & 3, dim = i > 15 ? 0.6 : 1, a = Math.min(1, 0.05 + glance / 12), f = mist / FOGS
       return dye([0, 1, 2].map(m => { const own = ([0.11, 0.20, 0.17][m] * (1 - deep / 3) + [0.018, 0.085, 0.115][m] * deep / 3) * (0.35 + sky[m]) * (0.8 + wave * 0.12), v = (own * (1 - a) + sky[m] * (0.72 + wave * 0.09) * a) * dim + (wave > 2 ? 0.05 * dim : 0); return (deep ? v : v * 0.55 + [0.80, 0.86, 0.86][m] * dim * (0.2 + wave * 0.09)) * (1 - f) + sky[m] * f })) })
   }
@@ -550,7 +554,7 @@ class Painter {
     globalThis.addEventListener?.('pagehide', () => { if (this.trial?.b > this.trial?.a) this.save(this.trial.a, 0) })   // whoever leaves while one more is tried has not run out of memory
     try { this.crew = []; while (this.crew.length < n) this.crew.push(this.hire()); this.duel(n, known ? n : n < this.most ? n + 1 : n - 1 || 1) } catch { this.alone() }
   }
-  hire() { const w = new Worker('plain.js?2'); w.onmessage = e => this.show(w, e.data); w.onerror = w.onmessageerror = e => { console.error(e.message); if (w !== this.rookie) return this.alone(); w.terminate(); this.rookie = null; this.settle(this.trial?.a ?? this.crew.length) }; return w }
+  hire() { const w = new Worker('plain.js?3'); w.onmessage = e => this.show(w, e.data); w.onerror = w.onmessageerror = e => { console.error(e.message); if (w !== this.rookie) return this.alone(); w.terminate(); this.rookie = null; this.settle(this.trial?.a ?? this.crew.length) }; return w }
   /// Has the next pictures drawn by the first n of the crew, between the borders they had last.
   split(n) { this.cuts = (this.plans ??= {})[n] ??= Array.from({length: n + 1}, (_, i) => i / n) }
   /// How many cores are best has to be tried: the number a browser names may be made up, and the page, its painting and the console want some too. a and b cores take turns, 8 pictures each, so that a land that turns meanwhile counts for neither.
@@ -575,7 +579,7 @@ class Painter {
   save(n, ms, most = this.most) { try { localStorage.setItem('cores', `${this.console} ${n} ${Math.round(ms)} ${most}`) } catch {} }
   /// Goes on without the other cores: they cannot be had, or fell silent. The last picture may be lost with them, and a paused game asks for no other.
   alone() { if (this.solo) return; if (this.crew?.length > this.trial?.a) this.save(this.trial.a, 0, this.trial.a); for (const w of [...this.crew ?? [], ...this.rookie ? [this.rookie] : []]) w.terminate(); this.crew = this.rookie = this.trial = null; this.due = []; this.cuts = [0, 1]; this.solo = new Slice(); for (const m of this.told) try { this.solo.hear(m) } catch (e) { console.error(e) } if (this.last) this.render(...this.last) }
-  tell(m) { this.told = this.told.filter(o => !(o.land && m.land)); this.told.push(m); if (this.solo) this.solo.hear(m); else for (const w of this.rookie ? [...this.crew, this.rookie] : this.crew) w.postMessage(m) }
+  tell(m) { this.told = this.told.filter(o => !(o.land && m.land || o.soon && m.soon)); this.told.push(m); if (this.solo) this.solo.hear(m); else for (const w of this.rookie ? [...this.crew, this.rookie] : this.crew) w.postMessage(m) }
   /// Whether it is being tried out how many cores do best. All pictures are of one size meanwhile: the finest in the menu, the last one in a fight.
   get trying() { return !!this.trial && this.trial.menu === this.menu }
   /// Keeps the pace: 60 a second above all. What the last pictures really cost, their slowest slice or the page itself, says how fine the next can be: down as far as it takes after eight of them, up again one step at a time, and later after each step that was too much. Where the coarsest is too slow for every refresh, every second gets one, or every third: 30 all the time look better than 20 to 45.
@@ -610,7 +614,7 @@ class Painter {
   lines(step) { return Math.round(this.tall * (1 - step / GRADES / 2) / 2) * 2 }
   render(scene, camera) {
     this.begun = this.asked; const g = this.gears[+!!this.menu], gear = this.trying ? {pace: 1, step: this.menu ? 0 : g.step} : g, {pace, step} = gear, page = this.page; this.page = 0; this.pace = pace; this.h = this.lines(step)
-    this.last = [scene, camera]; camera.updateMatrixWorld(); const top = o => { while (o.parent && o.parent !== scene && o.parent.parent !== scene) o = o.parent; return o }, things = [], P = camera.projectionMatrix.elements, b = scene.background, m = {V: Float64Array.from(camera.matrixWorldInverse.elements), P: [P[0], P[5], P[8]], eye: camera.matrixWorld.elements.slice(12, 15), sky: this.sky, sun: this.sun, whole: this.w, h: this.h, lod: step / GRADES, plain: scene.fog ? null : b ? [b.r, b.g, b.b] : [0, 0, 0], hero: this.hero, feet: this.feet ?? [], time: this.time, fires: this.fires, air: this.air && [this.air.size.value, this.air.fall.value, dye(this.air.air.value.toArray().map((v, m) => { const k = this.air.dimmer.value; return v * (this.sky[m] * (1 - k) + 1.35 * k) }))], trail: [], dots: [], dyes: [], fly: []}
+    this.last = [scene, camera]; camera.updateMatrixWorld(); const top = o => { while (o.parent && o.parent !== scene && o.parent.parent !== scene) o = o.parent; return o }, things = [], P = camera.projectionMatrix.elements, b = scene.background, m = {V: Float64Array.from(camera.matrixWorldInverse.elements), P: [P[0], P[5], P[8]], eye: camera.matrixWorld.elements.slice(12, 15), sky: this.sky, sun: this.sun, day: this.day, mist: scene.fog && [scene.fog.near, scene.fog.far], whole: this.w, h: this.h, lod: step / GRADES, plain: scene.fog ? null : b ? [b.r, b.g, b.b] : [0, 0, 0], hero: this.hero, feet: this.feet ?? [], time: this.time, fires: this.fires, air: this.air && [this.air.size.value, this.air.fall.value, dye(this.air.air.value.toArray().map((v, m) => { const k = this.air.dimmer.value; return v * (this.sky[m] * (1 - k) + 1.35 * k) }))], trail: [], dots: [], dyes: [], fly: []}
     scene.traverseVisible(o => {
       if (o.matrixAutoUpdate) o.updateMatrix(); if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix)   // three.js would do so for all that is hidden too, four times as many
       if (o.isPoints) { const n = o.geometry.drawRange.count, {position: p, color: c} = o.geometry.attributes; if (Number.isFinite(n)) { m.dots = p.array.slice(0, n * 3); m.fly = o.geometry.fly.slice(0, n * 4); m.dyes = Uint32Array.from({length: n}, (_, i) => dye(c.array.subarray(i * 3))) } return }

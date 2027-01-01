@@ -9,7 +9,7 @@ const send = (ws, m) => ws?.readyState === 1 && ws.send(JSON.stringify(m))
 /// Names are shown to other people: no control or invisible characters, sixteen letters at most.
 const tidy = (s, most = 16, none = 'Wanderer') => [...String(s ?? '').normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\p{M}{3,}/gu, '').replace(/\s+/g, ' ').trim()].slice(0, most).join('').trim() || none
 const PAD = 8, KEYS = 6, HELD = 0b10000001000011, AWAY = 1 << 13, SEATS = 4   // as in Pad, Online.swift
-const LONGEST = 20 * 60 * 60   // shortcut: a fight can be rejoined for its first twenty minutes, send a snapshot instead of the whole log when longer ones matter
+const LONGEST = 40 * 60 * 60   // shortcut: a fight can be rejoined for its first forty minutes, time enough for the thirty waves of a ring, send a snapshot instead of the whole log when longer ones matter
 const rooms = new Map()   // shortcut: rooms live in this one process, split a region's rooms by code when one machine is not enough
 const nobody = new Uint8Array(PAD), view = a => new DataView(a.buffer, a.byteOffset, a.byteLength), keysOf = a => view(a).getUint16(KEYS, true), setKeys = (a, k) => (view(a).setUint16(KEYS, k, true), a)
 
@@ -23,9 +23,15 @@ function go(r, p) {
   const f = r.fight, seat = f.party.findIndex(s => s.code === p.code)
   send(p.ws, {t: 'go', versus: f.versus, land: f.land, seed: f.seed, seat, names: f.party.map(s => s.name), party: f.party.map(s => [s.hero, s.save])})
 }
+/// Every frame of a fight in one piece, `size` bytes each: forty minutes as things of their own took 40 MB, on a phone that hosts or a server of 512.
+function tape(size) {
+  let all = new Uint8Array(size * 3600)
+  const t = {length: 0, push(b) { if (t.length * size === all.length) { const was = all; all = new Uint8Array(was.length * 2); all.set(was) } all.set(b, t.length++ * size) },
+    slice: (a, z) => Array.from({length: Math.max(0, Math.min(z, t.length) - a)}, (_, i) => all.subarray((a + i) * size, (a + i + 1) * size))}; return t
+}
 function start(r) {
   const party = r.players.filter(p => p.ws).slice(0, r.size); if (r.versus && party.length < 2) return
-  r.fight = {land: r.land, versus: r.versus, seed: random() % (2 ** 31 - 1) + 1, frame: 0, next: 0, waiting: Date.now() + 25e3, log: [], stamps: new Map(), over: new Set(), checks: 0, odd: 0,
+  r.fight = {land: r.land, versus: r.versus, seed: random() % (2 ** 31 - 1) + 1, frame: 0, next: 0, waiting: Date.now() + 25e3, log: tape(PAD * party.length), stamps: new Map(), over: new Set(), checks: 0, odd: 0,
     party: party.map(p => ({code: p.code, name: p.name, hero: p.hero, save: p.save, prev: nobody, had: new Map(), late: null, margin: 99, shown: 3, low: [], heard: 0, quiet: 0, ready: false, redone: false}))}
   party.forEach(p => go(r, p)); news(r); say('fight', r.code, party.length)
 }
@@ -66,7 +72,7 @@ function step(r) {
     if (++s.quiet > 180 && !none) pad = setKeys(new Uint8Array(PAD), AWAY)   // three silent seconds: lies down until they are back. Not when nobody is heard: with everyone down the fight would be lost
     return s.prev = pad
   }), frame = join(pads)
-  f.log.push(frame); if (f.frame > LONGEST) f.log[f.frame - LONGEST - 1] = null   // whoever falls behind is given what they missed, however long it has gone on
+  f.log.push(frame)   // whoever falls behind is given what they missed, however long it has gone on
   f.party.forEach((s, i) => {
     if (f.frame % 30 === 0) {   // whoever is late hurries at once; nobody slackens before the line has been calm for two seconds, or each stumble of it would come as a surprise
       const m = s.margin === 99 ? 3 : s.margin; s.shown = m < 1 ? m : Math.max(1, Math.min(m, ...s.low)); s.low = [...s.low.slice(-3), m]; s.margin = 99
@@ -142,7 +148,7 @@ function play(ws) {
     const host = hostOf(r) === p, f = r.fight, s = f?.party.find(s => s.code === p.code)
     switch (m.t) {
       case 'hero': Object.assign(p, heroOf(m)); if (!f) news(r); break
-      case 'land': if (host && !f && [0, 1, 2].includes(m.land)) { r.land = m.land; news(r) } break
+      case 'land': if (host && !f && Number.isInteger(m.land) && m.land >= 0 && m.land < 32) { r.land = m.land; news(r) } break
       case 'mode': if (host && !f) { r.versus = m.versus === true; news(r) } break
       case 'open': if (p.code === r.owner) { r.open = m.open === true; news(r) } break
       case 'out': {   // the owner sends someone away, until the server stops
